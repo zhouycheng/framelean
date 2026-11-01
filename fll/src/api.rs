@@ -15,6 +15,9 @@ pub struct Operation {
     thread: Mutex<Option<thread::JoinHandle<()>>>,
 }
 impl Operation {
+    pub(crate) fn report(&self, value: Value) {
+        self.state.lock().unwrap().result = Some(value);
+    }
     pub(crate) fn check(&self) -> Result<()> {
         if self.cancel.load(Ordering::Relaxed) {
             Err(MediaError::new("canceled", "operation", "操作已取消"))
@@ -24,7 +27,15 @@ impl Operation {
     }
     pub(crate) fn progress(&self, phase: &str, progress: Option<f64>, time: Option<i64>) {
         let mut s = self.state.lock().unwrap();
-        s.state = phase.into();
+        if matches!(phase, "pass1" | "pass2" | "size_correction") {
+            s.phase = Some(phase.into());
+            s.state = "running".into();
+        } else {
+            s.state = phase.into();
+            if phase != "running" {
+                s.phase = None;
+            }
+        }
         s.progress = progress;
         s.processed_time_us = time;
     }
@@ -34,7 +45,7 @@ fn run(r: FllRequest, op: &Operation) -> Result<Value> {
         return Err(MediaError::new(
             "protocol_mismatch",
             "request",
-            "需要媒体 JSON schema 3",
+            format!("需要媒体 JSON schema {}", JSON_VERSION),
         ));
     }
     if capabilities::snapshot().backend_versions["compatible"] != true {
@@ -46,8 +57,17 @@ fn run(r: FllRequest, op: &Operation) -> Result<Value> {
     }
     let value = match r.operation {
         FllCommand::Capabilities {} => json!(capabilities::snapshot()),
-        FllCommand::Analyze { input, cached } => {
-            json!(analysis::analyze(&input, cached.as_ref(), op)?)
+        FllCommand::Analyze {
+            input,
+            cached,
+            size_budget,
+        } => {
+            json!(analysis::analyze_profile(
+                &input,
+                cached.as_ref(),
+                size_budget,
+                op
+            )?)
         }
         FllCommand::Options { media, intent } => json!(planning::options(&media, &intent)?),
         FllCommand::Plan {
@@ -58,11 +78,12 @@ fn run(r: FllRequest, op: &Operation) -> Result<Value> {
         FllCommand::Execute {
             input,
             temp,
+            workspace,
             media,
             plan,
             grant,
         } => json!(operations::execute(
-            &input, &temp, &media, &plan, &grant, op
+            &input, &temp, &workspace, &media, &plan, &grant, op
         )?),
     };
     Ok(value)
@@ -100,6 +121,7 @@ pub unsafe extern "C" fn fll_start(request: *const c_char) -> *mut Arc<Operation
         cancel: AtomicBool::new(false),
         thread: Mutex::new(None),
         state: Mutex::new(OperationEvent {
+            phase: None,
             operation_id: id,
             state: "running".into(),
             progress: None,
@@ -136,7 +158,12 @@ pub unsafe extern "C" fn fll_start(request: *const c_char) -> *mut Arc<Operation
                     s.progress = Some(1.0);
                     s.result = Some(v);
                 }
-                Err(e) => {
+                Err(mut e) => {
+                    if e.details.is_null()
+                        && let Some(report) = s.result.take()
+                    {
+                        e.details = report;
+                    }
                     s.state = "failed".into();
                     s.error = Some(e);
                 }
@@ -180,5 +207,33 @@ pub unsafe extern "C" fn fll_release(handle: *mut Arc<Operation>) {
 pub unsafe extern "C" fn fll_free(buffer: *mut c_char) {
     if !buffer.is_null() {
         drop(unsafe { CString::from_raw(buffer) });
+    }
+}
+
+#[cfg(test)]
+mod phase_tests {
+    use super::*;
+    #[test]
+    fn encoding_phase_is_retained_only_while_running() {
+        let op = Operation {
+            cancel: AtomicBool::new(false),
+            thread: Mutex::new(None),
+            state: Mutex::new(OperationEvent {
+                phase: None,
+                operation_id: "phase-test".into(),
+                state: "running".into(),
+                progress: None,
+                processed_time_us: None,
+                result: None,
+                error: None,
+            }),
+        };
+        op.progress("pass2", None, None);
+        op.progress("running", Some(0.5), None);
+        assert_eq!(op.state.lock().unwrap().phase.as_deref(), Some("pass2"));
+        op.progress("validating", None, None);
+        let state = op.state.lock().unwrap();
+        assert_eq!(state.state, "validating");
+        assert!(state.phase.is_none());
     }
 }

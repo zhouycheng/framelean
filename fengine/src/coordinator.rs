@@ -58,6 +58,8 @@ pub enum Internal {
     Temp {
         id: String,
         identity: Value,
+        workspace: String,
+        workspace_identity: Value,
     },
     Phase {
         id: String,
@@ -340,6 +342,17 @@ impl Coordinator {
                 let Preparation::Inputs(inputs) = prepared else {
                     return Err(Error::new("invalid_request", "command", "缺少预检查输入"));
                 };
+                if body.get("profile").is_some_and(|p| !p.is_string()) {
+                    return Err(Error::new(
+                        "invalid_profile",
+                        "analysis",
+                        "分析档位需要字符串",
+                    ));
+                }
+                let profile = body["profile"].as_str().unwrap_or("basic");
+                if !["basic", "size_budget"].contains(&profile) {
+                    return Err(Error::new("invalid_profile", "analysis", "分析档位无效"));
+                }
                 let mut ids = vec![];
                 for input in inputs {
                     let source = crate::uid();
@@ -349,7 +362,7 @@ impl Coordinator {
                         params![source, input],
                     )?;
                     let order = db::order(&tx)?;
-                    tx.execute("INSERT INTO analysis(id,source_id,source_fingerprint,status,queue_order,created_at) VALUES(?1,?2,'null','queued',?3,unixepoch())",params![id,source,order])?;
+                    tx.execute("INSERT INTO analysis(id,source_id,source_fingerprint,status,queue_order,created_at,analysis_profile) VALUES(?1,?2,'null','queued',?3,unixepoch(),?4)",params![id,source,order,profile])?;
                     ids.push(id);
                 }
                 response["analysis_ids"] = json!(ids);
@@ -515,9 +528,14 @@ impl Coordinator {
     }
     fn internal(&mut self, message: Internal) -> Result<Value> {
         match message {
-            Internal::Temp { id, identity } => {
+            Internal::Temp {
+                id,
+                identity,
+                workspace,
+                workspace_identity,
+            } => {
                 let tx = self.db.transaction()?;
-                tx.execute("UPDATE execution_attempt SET temp_identity_json=?1,cleanup_state='pending' WHERE id=?2 AND status='running'",params![identity.to_string(),id])?;
+                tx.execute("UPDATE execution_attempt SET temp_identity_json=?1,cleanup_state='pending',workspace_path=?3,workspace_identity_json=?4 WHERE id=?2 AND status='running'",params![identity.to_string(),id,workspace,workspace_identity.to_string()])?;
                 let canceled: bool = tx.query_row(
                     "SELECT cancel_requested_at IS NOT NULL FROM execution_attempt WHERE id=?1",
                     [&id],
@@ -673,7 +691,7 @@ impl Coordinator {
                 self.notify()?;
                 let mut cleanup = db::rows(
                     &self.db,
-                    "SELECT id,temp_path,temp_identity_json FROM execution_attempt WHERE status IN ('succeeded','failed','canceled','interrupted') AND temp_path IS NOT NULL AND cleanup_state!='done'",
+                    "SELECT id,temp_path,temp_identity_json,workspace_path,workspace_identity_json FROM execution_attempt WHERE status IN ('succeeded','failed','canceled','interrupted') AND temp_path IS NOT NULL AND cleanup_state!='done'",
                     [],
                 )?;
                 cleanup.retain(|row| self.cleaning.insert(row["id"].as_str().unwrap().to_owned()));
@@ -690,6 +708,16 @@ impl Coordinator {
                             &row["temp_identity_json"],
                         )
                         .err();
+                        let error = error.or_else(|| {
+                            row["workspace_path"].as_str().and_then(|p| {
+                                storage::cleanup_workspace(
+                                    id,
+                                    std::path::Path::new(p),
+                                    &row["workspace_identity_json"],
+                                )
+                                .err()
+                            })
+                        });
                         let _ = service.internal(Internal::Cleanup {
                             id: id.into(),
                             error,
@@ -717,7 +745,7 @@ impl Coordinator {
             db::rows(&self.db,"SELECT e.*,t.plan_json,t.output_directory,a.media_json,s.canonical_path AS input FROM execution_attempt e JOIN processing_task t ON t.id=e.task_id JOIN analysis a ON a.id=t.analysis_id JOIN media_source s ON s.id=a.source_id WHERE e.id=?1",[&id])?.remove(0)
         };
         let cached = if kind == "analyze" {
-            db::rows(&self.db,"SELECT a.media_json FROM analysis a JOIN media_source s ON s.id=a.source_id WHERE s.canonical_path=?1 AND a.status='succeeded' AND a.facts_schema=?2 ORDER BY a.queue_order DESC LIMIT 1",params![job["input"].as_str(),fll_contracts::FACTS_VERSION])?.pop().map(|v|v["media_json"].clone())
+            db::rows(&self.db,"SELECT a.media_json FROM analysis a JOIN media_source s ON s.id=a.source_id WHERE s.canonical_path=?1 AND a.status='succeeded' AND a.facts_schema=?2 AND a.analysis_profile=?3 ORDER BY a.queue_order DESC LIMIT 1",params![job["input"].as_str(),fll_contracts::FACTS_VERSION,job["analysis_profile"].as_str()])?.pop().map(|v|v["media_json"].clone())
         } else {
             None
         };
@@ -741,7 +769,7 @@ impl Coordinator {
                 [&id],
             )?;
         } else {
-            tx.execute("UPDATE execution_attempt SET status='running',temp_path=?1,cleanup_state='pending',started_at=unixepoch() WHERE id=?2 AND status='queued'",params![temp.as_ref().and_then(|p|p.to_str()),id])?;
+            tx.execute("UPDATE execution_attempt SET status='running',temp_path=?1,cleanup_state='pending',started_at=unixepoch(),workspace_path=?3 WHERE id=?2 AND status='queued'",params![temp.as_ref().and_then(|p|p.to_str()),id,if kind=="execute"{Some(self.service.config.database.parent().unwrap().join("work").join(&id).to_string_lossy().into_owned())}else{None}])?;
         }
         db::bump(&tx)?;
         tx.commit()?;
@@ -775,12 +803,21 @@ fn execute_job(
     cancel: Arc<AtomicBool>,
 ) {
     let mut identity = Value::Null;
+    let workspace = service
+        .config
+        .database
+        .parent()
+        .unwrap()
+        .join("work")
+        .join(&id);
+    let mut workspace_identity = Value::Null;
     let result = (|| -> Result<Value> {
         let input = text(&job, "input")?.to_owned();
         let operation = if kind == "analyze" {
             FllCommand::Analyze {
                 input: input.clone(),
                 cached: cached.and_then(|v| serde_json::from_value(v).ok()),
+                size_budget: job["analysis_profile"] == "size_budget",
             }
         } else {
             let path = temp.as_ref().unwrap();
@@ -788,13 +825,46 @@ fn execute_job(
             let file = OpenOptions::new().write(true).create_new(true).open(path)?;
             identity = storage::identity(&file)?;
             drop(file);
+            std::fs::create_dir_all(workspace.parent().unwrap())?;
+            std::fs::create_dir(&workspace)?;
+            workspace_identity = storage::directory_identity(&workspace)?;
             service.internal(Internal::Temp {
                 id: id.clone(),
                 identity: identity.clone(),
+                workspace: workspace.to_string_lossy().into_owned(),
+                workspace_identity: workspace_identity.clone(),
             })?;
+            let plan: ExecutionPlan = serde_json::from_value(job["plan_json"].clone())?;
+            let work_required = plan
+                .resource_hint
+                .workspace_bytes
+                .saturating_add(16 * 1024 * 1024);
+            let output_required = plan
+                .resource_hint
+                .output_bytes
+                .unwrap_or(0)
+                .saturating_add(16 * 1024 * 1024);
+            if fs2::available_space(&workspace)? < work_required
+                || fs2::available_space(path.parent().unwrap())?
+                    < output_required.saturating_add(
+                        if workspace_identity["volume"] == identity["volume"] {
+                            plan.resource_hint.workspace_bytes
+                        } else {
+                            0
+                        },
+                    )
+            {
+                return Err(Error::new(
+                    "disk_space",
+                    "preflight",
+                    "工作卷或输出卷可用空间不足",
+                ));
+            }
+
             FllCommand::Execute {
                 input: input.clone(),
                 temp: path.to_string_lossy().into_owned(),
+                workspace: workspace.to_string_lossy().into_owned(),
                 media: serde_json::from_value::<MediaFacts>(job["media_json"].clone())?,
                 plan: serde_json::from_value::<ExecutionPlan>(job["plan_json"].clone())
                     .map_err(|_| Error::new("plan_required", "execute", "该任务需要重新规划"))?,
@@ -849,7 +919,9 @@ fn execute_job(
         && response["status"] != "reconciling"
         && let Some(path) = temp
     {
-        let error = storage::cleanup(&id, &path, &identity).err();
+        let error = storage::cleanup(&id, &path, &identity)
+            .err()
+            .or_else(|| storage::cleanup_workspace(&id, &workspace, &workspace_identity).err());
         let _ = service.internal(Internal::Cleanup { id, error });
     }
 }

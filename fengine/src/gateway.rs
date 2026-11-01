@@ -51,11 +51,11 @@ pub fn handle(service: Arc<Service>, mut req: Request) {
     }
     let url = req.url().to_owned();
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
-    let Some(name) = path.strip_prefix("/v4/") else {
+    let Some(name) = path.strip_prefix("/v5/") else {
         reply(
             req,
             404,
-            json!({"error":Error::new("protocol_mismatch","gateway","需要 Worker 协议 v4")}),
+            json!({"error":Error::new("protocol_mismatch","gateway","需要 Worker 协议 v5")}),
         );
         return;
     };

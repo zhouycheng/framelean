@@ -4,10 +4,10 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 pub const ABI_VERSION: u32 = 1;
-pub const JSON_VERSION: u32 = 3;
-pub const HTTP_VERSION: u32 = 4;
-pub const FACTS_VERSION: u32 = 2;
-pub const PLAN_VERSION: u32 = 2;
+pub const JSON_VERSION: u32 = 4;
+pub const HTTP_VERSION: u32 = 5;
+pub const FACTS_VERSION: u32 = 3;
+pub const PLAN_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -100,7 +100,14 @@ pub struct TrackFacts {
     pub side_data: Vec<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SizeBudget {
+    pub audio_bytes: u64,
+    pub packet_count: u64,
+    pub video_duration_us: i64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MediaFacts {
+    pub size_budget: Option<SizeBudget>,
     pub schema_version: u32,
     pub analyzer_version: String,
     pub source_stamp: SourceStamp,
@@ -132,12 +139,18 @@ pub struct Selection {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Intent {
+    #[serde(default)]
+    pub target_bytes: Option<u64>,
+    #[serde(default)]
+    pub max_height: Option<u32>,
     pub operation: String,
     pub preservation: String,
 }
 impl Default for Intent {
     fn default() -> Self {
         Self {
+            target_bytes: None,
+            max_height: None,
             operation: "compress".into(),
             preservation: "preserve".into(),
         }
@@ -173,11 +186,25 @@ pub struct StreamMap {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct EncodingParameters {
     pub encoder: String,
-    pub crf: u8,
+    #[serde(flatten)]
+    pub rate_control: RateControl,
     pub preset: String,
     pub pixel_format: String,
     pub width: i32,
     pub height: i32,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "rate_control", rename_all = "snake_case")]
+pub enum RateControl {
+    Crf {
+        crf: u8,
+    },
+    TwoPass {
+        bitrate: i64,
+        target_bytes: u64,
+        audio_bytes: u64,
+        max_corrections: u8,
+    },
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
@@ -200,6 +227,7 @@ pub struct ValidationRules {
 pub struct ResourceHint {
     pub max_threads: u32,
     pub output_bytes: Option<u64>,
+    pub workspace_bytes: u64,
     pub work: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -244,6 +272,7 @@ pub struct ValidationReport {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecutionResult {
+    pub encoding_report: Value,
     pub media: MediaFacts,
     pub validation: ValidationReport,
 }
@@ -294,6 +323,8 @@ pub enum FllCommand {
         input: String,
         #[serde(default)]
         cached: Option<MediaFacts>,
+        #[serde(default)]
+        size_budget: bool,
     },
     Options {
         media: MediaFacts,
@@ -309,6 +340,7 @@ pub enum FllCommand {
     Execute {
         input: String,
         temp: String,
+        workspace: String,
         media: MediaFacts,
         plan: ExecutionPlan,
         grant: ResourceGrant,
@@ -316,6 +348,7 @@ pub enum FllCommand {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OperationEvent {
+    pub phase: Option<String>,
     pub operation_id: String,
     pub state: String,
     pub progress: Option<f64>,

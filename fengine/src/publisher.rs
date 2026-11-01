@@ -18,7 +18,15 @@ pub fn publish(
     plan: &fll_contracts::ExecutionPlan,
     cancel: &AtomicBool,
 ) -> Result<Value> {
+    fault("publish_verify");
     let (size, hash, identity) = storage::hash(temp, cancel)?;
+    if plan.intent.target_bytes.is_some_and(|limit| size > limit) {
+        return Err(Error::new(
+            "target_size_exceeded",
+            "publishing",
+            "临时文件超过方案体积上限，未发布",
+        ));
+    }
     OpenOptions::new().write(true).open(temp)?.sync_all()?;
     let stem = Path::new(input)
         .file_stem()

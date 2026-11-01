@@ -89,7 +89,7 @@ pub fn entry(path: &Path, probe: bool) -> Result<()> {
             return Err(Error::new(
                 "protocol_mismatch",
                 "host",
-                "FLL JSON 契约不兼容，需要 schema 2",
+                format!("FLL JSON 契约不兼容，需要 schema {}", JSON_VERSION),
             ));
         }
         if info["capabilities"]["backend_versions"]["compatible"] == false {

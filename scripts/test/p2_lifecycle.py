@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import time
 
-from v4_integration import Worker, ffmpeg, rejects, wait
+from v5_integration import Worker, ffmpeg, rejects, wait
 
 
 def main():
@@ -124,7 +124,7 @@ def main():
             rejects(lambda: w.call('retry', {'task_id': queued['task_ids'][0]}), 'plan_required')
             assert w.task(good['task']['id'])['latest_attempt']['status'] == 'succeeded'
             with sqlite3.connect(w.data/'framelean-v2.sqlite3') as db:
-                assert db.execute('PRAGMA user_version').fetchone()[0] == 2
+                assert db.execute('PRAGMA user_version').fetchone()[0] == 3
             passed('old queued plan retired, history retained, schema unchanged and retry requires replanning')
         finally:
             w.kill()

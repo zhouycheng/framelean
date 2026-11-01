@@ -15,9 +15,9 @@ Future<void> until(bool Function() predicate) async {
 void main() {
   final sample = Platform.environment['FRAMELEAN_TEST_SAMPLE'];
   test(
-    'v4 real execution and model reconnect',
+    'v5 real execution and model reconnect',
     () async {
-      final output = await Directory.systemTemp.createTemp('framelean-v4-ui-');
+      final output = await Directory.systemTemp.createTemp('framelean-v5-ui-');
       var model = ProcessingModel(EngineGateway())..start();
       try {
         await until(
@@ -45,6 +45,36 @@ void main() {
         expect(
           model.rows('tasks').last['plan_json']['parameters']['video']['crf'],
           18,
+        );
+        final engine = Platform.environment['FRAMELEAN_ENGINE']!;
+        final cli =
+            '${File(engine).parent.path}/framelean${Platform.isWindows ? '.exe' : ''}';
+        final converted = await Process.run(cli, [
+          '--json',
+          'compress',
+          sample,
+          '--target-size',
+          '1MB',
+          '--max-height',
+          '480',
+          '--format',
+          'mkv',
+          '--output',
+          output.path,
+          '--wait',
+        ]);
+        expect(converted.exitCode, 0, reason: converted.stderr.toString());
+        await until(
+          () => model
+              .rows('tasks')
+              .any((t) => t['intent_json']?['target_bytes'] == 1000000),
+        );
+        final target = model
+            .rows('tasks')
+            .firstWhere((t) => t['intent_json']?['target_bytes'] == 1000000);
+        expect(
+          target['plan_json']['parameters']['video']['rate_control'],
+          'two_pass',
         );
         await model.shutdown();
       } finally {

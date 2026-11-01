@@ -299,7 +299,7 @@ class _Page extends State<ProcessingPage> {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               Text(
-                '操作：${t['intent_json']?['operation'] ?? 'compress'} · 方案：${t['plan_json']?['parameters']?['mode'] ?? '历史方案'} · 输出：${t['plan_json']?['output']?['container'] ?? 'mp4'}',
+                '操作：${t['intent_json']?['operation'] ?? 'compress'} · 方案：${t['plan_json']?['parameters']?['mode'] ?? '历史方案'} · 输出：${t['plan_json']?['output']?['container'] ?? 'mp4'} · 目标字节：${t['intent_json']?['target_bytes'] ?? '按画质'} · 尺寸：${t['plan_json']?['parameters']?['video']?['width'] ?? '原宽'}×${t['plan_json']?['parameters']?['video']?['height'] ?? '原高'}',
               ),
               for (final e
                   in model
@@ -311,6 +311,10 @@ class _Page extends State<ProcessingPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (model.snapshot['active']?['id'] == e['id'])
+                          Text(
+                            '阶段：${model.snapshot['active']?['event']?['phase'] ?? model.snapshot['active']?['event']?['state'] ?? '准备中'}',
+                          ),
                         Text(
                           '第 ${e['attempt_number']} 次 · ${e['cancel_requested_at'] != null && ['running', 'validating'].contains(e['status']) ? '取消中' : labels[e['status']] ?? e['status']}',
                         ),

@@ -63,8 +63,11 @@ pub fn read(path: &Path) -> Result<Connection> {
 fn reference(version: i64) -> Result<Connection> {
     let db = Connection::open_in_memory()?;
     db.execute_batch(include_str!("schema_v1.sql"))?;
-    if version == 2 {
+    if version >= 2 {
         db.execute_batch(include_str!("migration_v2.sql"))?;
+    }
+    if version >= 3 {
+        db.execute_batch(include_str!("migration_v3.sql"))?;
     }
     Ok(db)
 }
@@ -164,6 +167,7 @@ pub fn open(path: &Path) -> Result<Connection> {
             migrated?;
         }
         2 => verify(&db, 2)?,
+        3 => verify(&db, 3)?,
         _ => {
             return Err(Error::new(
                 "schema_version",
@@ -171,6 +175,12 @@ pub fn open(path: &Path) -> Result<Connection> {
                 "不支持的数据库版本",
             ));
         }
+    }
+    if version < 3 {
+        let tx = db.transaction()?;
+        tx.execute_batch(include_str!("migration_v3.sql"))?;
+        verify(&tx, 3)?;
+        tx.commit()?;
     }
     Ok(db)
 }
@@ -183,6 +193,40 @@ mod tests {
         let db = Connection::open(&path).unwrap();
         db.execute_batch(include_str!("schema_v1.sql")).unwrap();
         (path, db)
+    }
+    #[test]
+    fn migrate_v2_history_transactionally() {
+        let (p, db) = fixture();
+        db.execute_batch(include_str!("migration_v2.sql")).unwrap();
+        db.execute("INSERT INTO media_source VALUES('source','sample',0)", [])
+            .unwrap();
+        {
+            let tx = db.unchecked_transaction().unwrap();
+            tx.execute_batch(include_str!("migration_v3.sql")).unwrap();
+        }
+        assert_eq!(
+            db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
+        drop(db);
+        let upgraded = open(&p).unwrap();
+        assert_eq!(
+            upgraded
+                .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            3
+        );
+        assert_eq!(
+            upgraded
+                .query_row("SELECT count(*) FROM media_source", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        drop(upgraded);
+        open(&p).unwrap();
+        std::fs::remove_file(p).unwrap();
     }
     #[test]
     fn migrate_real_history_and_preserve_relations() {

@@ -1,0 +1,1393 @@
+{
+  "date": "2026-11-01",
+  "baseline": "develop/next@938eb17 plus current worktree",
+  "platform": "macOS arm64",
+  "versions": {
+    "http": 5,
+    "fll_json": 4,
+    "media_facts": 3,
+    "execution_plan": 3,
+    "c_abi": 1,
+    "sqlite": 3
+  },
+  "suites": {
+    "target": {
+      "suite": "target-size",
+      "passed": 12,
+      "checks": [
+        "two-pass H264 AAC/silent MP4/MKV outputs satisfy byte limits and preserve frames/PTS",
+        "portrait CRF scaling at 480/720/1080 preserves aspect ratio",
+        "target-size mode preserves VFR and nonzero audio/video offset",
+        "basic analysis gets immutable budget analysis; small source is never enlarged",
+        "insufficient audio/container budget, conflicting flags, invalid height and zero rejected before enqueue",
+        "large preserved metadata triggers one bounded correction and still satisfies limit",
+        "unreachable metadata overhead fails without formal publication",
+        "cancel pass1 and crash Host in pass2/correction clean statistics and keep Worker usable",
+        "Worker abort in two-pass execution restarts interrupted and cleans statistics",
+        "HEVC target mode with generous budget still generates valid H264 output",
+        "temporary size change after validation cannot publish an oversized result",
+        "isolated FLL ABI cancellation interrupts a full packet scan"
+      ],
+      "measurements": [
+        {
+          "container": "mp4",
+          "audio": true,
+          "bytes": 344362,
+          "seconds": 4.326
+        },
+        {
+          "container": "mkv",
+          "audio": true,
+          "bytes": 343196,
+          "seconds": 3.433
+        },
+        {
+          "container": "mp4",
+          "audio": false,
+          "bytes": 341259,
+          "seconds": 3.418
+        },
+        {
+          "container": "mkv",
+          "audio": false,
+          "bytes": 340334,
+          "seconds": 3.413
+        },
+        {
+          "metadata_correction_passes": 3
+        }
+      ]
+    },
+    "regression": {
+      "suite": "v4-integration",
+      "platform": "Darwin",
+      "checks": [
+        "mixed media facts, unsupported choices hidden, batch intersection, request deduplication",
+        "JSON version and fields, immutable execution plan, source hardlink protection, atomic batch rejection",
+        "real decode, AAC packet/timestamp equality, silent input, Unicode paths, collision and retry history",
+        "Host crash isolation, active cancellation bound, CLI observation exit and reconnect",
+        "running Worker interruption, source change and output write failure",
+        "probeable late corruption fails execution without publishing damaged result",
+        "actual abort/restart at validation, intent, link, success commit and persisted cancel intent",
+        "cancel during publication converges to successful published result",
+        "unavailable output directory remains reconciling and explicit reconciliation succeeds",
+        "identical unrelated file is preserved rather than mistaken for published hardlink",
+        "cleanup identity failure preserves file and successful result",
+        "10000 attempt history bounded pagination and slow event subscription responsiveness",
+        "512 MiB publication hash recovery keeps snapshot responsive",
+        "missing FLL is diagnosable without terminating gateway",
+        "FLL ABI and JSON negotiation diagnose old components"
+      ],
+      "passed": 15,
+      "windows": "not tested"
+    },
+    "conversion": {
+      "suite": "p2-conversion",
+      "fixtures": 12,
+      "checks": [
+        "matrix h264-mp4-True.mp4",
+        "matrix h264-mp4-False.mp4",
+        "matrix h264-mov-True.mov",
+        "matrix h264-mov-False.mov",
+        "matrix h264-mkv-True.mkv",
+        "matrix h264-mkv-False.mkv",
+        "matrix hevc-mp4-True.mp4",
+        "matrix hevc-mp4-False.mp4",
+        "matrix hevc-mov-True.mov",
+        "matrix hevc-mov-False.mov",
+        "matrix hevc-mkv-True.mkv",
+        "matrix hevc-mkv-False.mkv",
+        "three presets, legacy alias and collision-safe output",
+        "chapters identified, incompatible batch rejected before enqueue",
+        "subtitle, attachment and HEVC 10-bit facts exclude unsupported choices",
+        "mixed H264 and HEVC batch shares selection with distinct execution chains",
+        "extended language hides MP4 before enqueue and remains preserved in MKV",
+        "CLI requires conversion format and rejects unknown preset"
+      ],
+      "passed": 18,
+      "measurements": [
+        {
+          "input": "h264-mp4-True.mp4",
+          "operation": "compress",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.903,
+          "source_bytes": 387379,
+          "output_bytes": 165921,
+          "frames": 72
+        },
+        {
+          "input": "h264-mp4-True.mp4",
+          "operation": "compress",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.849,
+          "source_bytes": 387379,
+          "output_bytes": 164999,
+          "frames": 72
+        },
+        {
+          "input": "h264-mp4-True.mp4",
+          "operation": "convert",
+          "output": "mp4",
+          "mode": "remux",
+          "seconds": 1.955,
+          "source_bytes": 387379,
+          "output_bytes": 387379,
+          "frames": 72
+        },
+        {
+          "input": "h264-mp4-True.mp4",
+          "operation": "convert",
+          "output": "mkv",
+          "mode": "remux",
+          "seconds": 1.911,
+          "source_bytes": 387379,
+          "output_bytes": 386939,
+          "frames": 72
+        },
+        {
+          "input": "h264-mp4-False.mp4",
+          "operation": "compress",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.817,
+          "source_bytes": 325183,
+          "output_bytes": 103737,
+          "frames": 72
+        },
+        {
+          "input": "h264-mp4-False.mp4",
+          "operation": "compress",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.806,
+          "source_bytes": 325183,
+          "output_bytes": 103447,
+          "frames": 72
+        },
+        {
+          "input": "h264-mp4-False.mp4",
+          "operation": "convert",
+          "output": "mp4",
+          "mode": "remux",
+          "seconds": 1.937,
+          "source_bytes": 325183,
+          "output_bytes": 325183,
+          "frames": 72
+        },
+        {
+          "input": "h264-mp4-False.mp4",
+          "operation": "convert",
+          "output": "mkv",
+          "mode": "remux",
+          "seconds": 1.92,
+          "source_bytes": 325183,
+          "output_bytes": 325380,
+          "frames": 72
+        },
+        {
+          "input": "h264-mov-True.mov",
+          "operation": "compress",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.822,
+          "source_bytes": 387352,
+          "output_bytes": 165879,
+          "frames": 72
+        },
+        {
+          "input": "h264-mov-True.mov",
+          "operation": "compress",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.809,
+          "source_bytes": 387352,
+          "output_bytes": 165004,
+          "frames": 72
+        },
+        {
+          "input": "h264-mov-True.mov",
+          "operation": "convert",
+          "output": "mp4",
+          "mode": "remux",
+          "seconds": 1.901,
+          "source_bytes": 387352,
+          "output_bytes": 387337,
+          "frames": 72
+        },
+        {
+          "input": "h264-mov-True.mov",
+          "operation": "convert",
+          "output": "mkv",
+          "mode": "remux",
+          "seconds": 1.894,
+          "source_bytes": 387352,
+          "output_bytes": 386944,
+          "frames": 72
+        },
+        {
+          "input": "h264-mov-False.mov",
+          "operation": "compress",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.811,
+          "source_bytes": 325052,
+          "output_bytes": 103695,
+          "frames": 72
+        },
+        {
+          "input": "h264-mov-False.mov",
+          "operation": "compress",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.842,
+          "source_bytes": 325052,
+          "output_bytes": 103422,
+          "frames": 72
+        },
+        {
+          "input": "h264-mov-False.mov",
+          "operation": "convert",
+          "output": "mp4",
+          "mode": "remux",
+          "seconds": 1.885,
+          "source_bytes": 325052,
+          "output_bytes": 325141,
+          "frames": 72
+        },
+        {
+          "input": "h264-mov-False.mov",
+          "operation": "convert",
+          "output": "mkv",
+          "mode": "remux",
+          "seconds": 1.889,
+          "source_bytes": 325052,
+          "output_bytes": 325355,
+          "frames": 72
+        },
+        {
+          "input": "h264-mkv-True.mkv",
+          "operation": "compress",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.816,
+          "source_bytes": 386935,
+          "output_bytes": 167064,
+          "frames": 72
+        },
+        {
+          "input": "h264-mkv-True.mkv",
+          "operation": "compress",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.811,
+          "source_bytes": 386935,
+          "output_bytes": 164799,
+          "frames": 72
+        },
+        {
+          "input": "h264-mkv-True.mkv",
+          "operation": "convert",
+          "output": "mp4",
+          "mode": "remux",
+          "seconds": 1.914,
+          "source_bytes": 386935,
+          "output_bytes": 388491,
+          "frames": 72
+        },
+        {
+          "input": "h264-mkv-True.mkv",
+          "operation": "convert",
+          "output": "mkv",
+          "mode": "remux",
+          "seconds": 1.934,
+          "source_bytes": 386935,
+          "output_bytes": 386939,
+          "frames": 72
+        },
+        {
+          "input": "h264-mkv-False.mkv",
+          "operation": "compress",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.817,
+          "source_bytes": 325376,
+          "output_bytes": 104132,
+          "frames": 72
+        },
+        {
+          "input": "h264-mkv-False.mkv",
+          "operation": "compress",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.873,
+          "source_bytes": 325376,
+          "output_bytes": 103247,
+          "frames": 72
+        },
+        {
+          "input": "h264-mkv-False.mkv",
+          "operation": "convert",
+          "output": "mp4",
+          "mode": "remux",
+          "seconds": 1.901,
+          "source_bytes": 325376,
+          "output_bytes": 325559,
+          "frames": 72
+        },
+        {
+          "input": "h264-mkv-False.mkv",
+          "operation": "convert",
+          "output": "mkv",
+          "mode": "remux",
+          "seconds": 1.878,
+          "source_bytes": 325376,
+          "output_bytes": 325380,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mp4-True.mp4",
+          "operation": "compress",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.807,
+          "source_bytes": 113866,
+          "output_bytes": 137430,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mp4-True.mp4",
+          "operation": "compress",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.797,
+          "source_bytes": 113866,
+          "output_bytes": 136308,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mp4-True.mp4",
+          "operation": "convert",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.808,
+          "source_bytes": 113866,
+          "output_bytes": 137430,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mp4-True.mp4",
+          "operation": "convert",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.812,
+          "source_bytes": 113866,
+          "output_bytes": 136308,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mp4-False.mp4",
+          "operation": "compress",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.803,
+          "source_bytes": 51682,
+          "output_bytes": 75246,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mp4-False.mp4",
+          "operation": "compress",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.8,
+          "source_bytes": 51682,
+          "output_bytes": 74756,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mp4-False.mp4",
+          "operation": "convert",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.802,
+          "source_bytes": 51682,
+          "output_bytes": 75246,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mp4-False.mp4",
+          "operation": "convert",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.852,
+          "source_bytes": 51682,
+          "output_bytes": 74756,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mov-True.mov",
+          "operation": "compress",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.812,
+          "source_bytes": 113843,
+          "output_bytes": 137388,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mov-True.mov",
+          "operation": "compress",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.807,
+          "source_bytes": 113843,
+          "output_bytes": 136318,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mov-True.mov",
+          "operation": "convert",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.808,
+          "source_bytes": 113843,
+          "output_bytes": 137388,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mov-True.mov",
+          "operation": "convert",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.816,
+          "source_bytes": 113843,
+          "output_bytes": 136318,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mov-False.mov",
+          "operation": "compress",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.852,
+          "source_bytes": 51555,
+          "output_bytes": 75204,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mov-False.mov",
+          "operation": "compress",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.813,
+          "source_bytes": 51555,
+          "output_bytes": 74736,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mov-False.mov",
+          "operation": "convert",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.818,
+          "source_bytes": 51555,
+          "output_bytes": 75204,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mov-False.mov",
+          "operation": "convert",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.803,
+          "source_bytes": 51555,
+          "output_bytes": 74736,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mkv-True.mkv",
+          "operation": "compress",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.802,
+          "source_bytes": 112702,
+          "output_bytes": 138641,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mkv-True.mkv",
+          "operation": "compress",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.804,
+          "source_bytes": 112702,
+          "output_bytes": 136315,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mkv-True.mkv",
+          "operation": "convert",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.92,
+          "source_bytes": 112702,
+          "output_bytes": 138641,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mkv-True.mkv",
+          "operation": "convert",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.805,
+          "source_bytes": 112702,
+          "output_bytes": 136315,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mkv-False.mkv",
+          "operation": "compress",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.844,
+          "source_bytes": 51150,
+          "output_bytes": 75709,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mkv-False.mkv",
+          "operation": "compress",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.835,
+          "source_bytes": 51150,
+          "output_bytes": 74763,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mkv-False.mkv",
+          "operation": "convert",
+          "output": "mp4",
+          "mode": "transcode",
+          "seconds": 1.873,
+          "source_bytes": 51150,
+          "output_bytes": 75709,
+          "frames": 72
+        },
+        {
+          "input": "hevc-mkv-False.mkv",
+          "operation": "convert",
+          "output": "mkv",
+          "mode": "transcode",
+          "seconds": 1.698,
+          "source_bytes": 51150,
+          "output_bytes": 74763,
+          "frames": 72
+        },
+        {
+          "preset": "quality",
+          "crf": 18,
+          "seconds": 1.648,
+          "output_bytes": 272908,
+          "ssim": 0.985657
+        },
+        {
+          "preset": "balanced",
+          "crf": 23,
+          "seconds": 1.66,
+          "output_bytes": 165921,
+          "ssim": 0.963125
+        },
+        {
+          "preset": "small",
+          "crf": 28,
+          "seconds": 1.663,
+          "output_bytes": 110957,
+          "ssim": 0.925148
+        },
+        {
+          "preset": "h264_crf23",
+          "crf": 23,
+          "seconds": 1.804,
+          "output_bytes": 165921,
+          "ssim": 0.963125
+        }
+      ]
+    },
+    "lifecycle": {
+      "suite": "p2-lifecycle",
+      "checks": [
+        "running conversion Worker abort preserves interrupted state and cleans owned output",
+        "conversion Host crash, bounded cancel and subsequent task success",
+        "conversion abort recovery at validation, publish intent, link and successful commit",
+        "conversion cancellation intent survives Worker abort",
+        "conversion observer exit/reconnect and naming collisions",
+        "conversion rejects changed source and missing output directory",
+        "legacy publishing plan reconciles registered output before new-plan checks",
+        "old queued plan retired, history retained, schema unchanged and retry requires replanning"
+      ],
+      "passed": 8
+    },
+    "compress-edges": {
+      "suite": "media-edges",
+      "operation": "compress",
+      "platform": "darwin",
+      "checks": [
+        "VFR frames and nonzero AV offset preserved",
+        "read-only output rejected without files",
+        "real ENOSPC during encoding, no publication, owned temporary cleaned",
+        "real SQLite volume full rolls back, degrades, retains queued work on restart"
+      ],
+      "passed": 4
+    },
+    "convert-edges": {
+      "suite": "media-edges",
+      "operation": "convert",
+      "platform": "darwin",
+      "checks": [
+        "VFR frames and nonzero AV offset preserved",
+        "read-only output rejected without files",
+        "real ENOSPC during encoding, no publication, owned temporary cleaned",
+        "real SQLite volume full rolls back, degrades, retains queued work on restart"
+      ],
+      "passed": 4
+    },
+    "package": {
+      "independent_copy": true,
+      "minimal_system_path": true,
+      "no_component_overrides": true,
+      "compression_succeeded": true,
+      "conversion_succeeded": true,
+      "target_size_succeeded": true,
+      "missing_bundled_dependency_diagnosed": true
+    },
+    "upgrade": {
+      "real_v4_database": true,
+      "sqlite_before": 2,
+      "sqlite_after": 3,
+      "history_tasks_preserved": 5,
+      "outputs_preserved": 5,
+      "old_waiting_plan_requires_replanning": true
+    },
+    "quality": {
+      "source_bytes": 759726,
+      "output_bytes": 141554,
+      "limit_bytes": 200000,
+      "dimensions": [
+        852,
+        480
+      ],
+      "seconds": 1.979,
+      "ssim_against_resized_source": 0.929055,
+      "manual_quality_review": "not performed",
+      "benchmark": "single observation with other acceptance tests running"
+    }
+  },
+  "code_checks": {
+    "worker_tests": 7,
+    "cli_tests": 2,
+    "contract_tests": 2,
+    "clippy": "Worker and FLL passed with warnings as errors",
+    "flutter_model_tests": 2,
+    "flutter_runtime_tests": 1,
+    "flutter_analyze": "passed"
+  },
+  "artifacts": {
+    "app_signature": "passed",
+    "zip_crc": "passed",
+    "sha256": {
+      "framelean-target-size-cli-macos-arm64.zip": "0efb3c6541178ff6b735400dd25cefefffd5e74991d38d4fec6115163117f677",
+      "framelean-target-size-desktop-macos-arm64.zip": "6854f0d50366936fa97c3a8d26abc2d5a6f02ea31f3fba04976e4d6f18a84d2a"
+    },
+    "components_checked": 22,
+    "worker_links_native_media": false
+  },
+  "boundaries": {
+    "windows": "pending user validation",
+    "native_ui_manual": "not repeated in this stage",
+    "html_rendering": "not repeated",
+    "manual_audio_and_quality": "not performed"
+  },
+  "pre_commit_review": {
+    "date": "2026-11-01",
+    "fixes": [
+      "Delete only previously validated workspace entries",
+      "Clear encoding phase on final validation"
+    ],
+    "suites": {
+      "target": {
+        "suite": "target-size",
+        "passed": 12,
+        "checks": [
+          "two-pass H264 AAC/silent MP4/MKV outputs satisfy byte limits and preserve frames/PTS",
+          "portrait CRF scaling at 480/720/1080 preserves aspect ratio",
+          "target-size mode preserves VFR and nonzero audio/video offset",
+          "basic analysis gets immutable budget analysis; small source is never enlarged",
+          "insufficient audio/container budget, conflicting flags, invalid height and zero rejected before enqueue",
+          "large preserved metadata triggers one bounded correction and still satisfies limit",
+          "unreachable metadata overhead fails without formal publication",
+          "cancel pass1 and crash Host in pass2/correction clean statistics and keep Worker usable",
+          "Worker abort in two-pass execution restarts interrupted and cleans statistics",
+          "HEVC target mode with generous budget still generates valid H264 output",
+          "temporary size change after validation cannot publish an oversized result",
+          "isolated FLL ABI cancellation interrupts a full packet scan"
+        ],
+        "measurements": [
+          {
+            "container": "mp4",
+            "audio": true,
+            "bytes": 344362,
+            "seconds": 3.643
+          },
+          {
+            "container": "mkv",
+            "audio": true,
+            "bytes": 343196,
+            "seconds": 3.403
+          },
+          {
+            "container": "mp4",
+            "audio": false,
+            "bytes": 341259,
+            "seconds": 3.436
+          },
+          {
+            "container": "mkv",
+            "audio": false,
+            "bytes": 340334,
+            "seconds": 3.412
+          },
+          {
+            "metadata_correction_passes": 3
+          }
+        ]
+      },
+      "core": {
+        "suite": "v4-integration",
+        "platform": "Darwin",
+        "checks": [
+          "mixed media facts, unsupported choices hidden, batch intersection, request deduplication",
+          "JSON version and fields, immutable execution plan, source hardlink protection, atomic batch rejection",
+          "real decode, AAC packet/timestamp equality, silent input, Unicode paths, collision and retry history",
+          "Host crash isolation, active cancellation bound, CLI observation exit and reconnect",
+          "running Worker interruption, source change and output write failure",
+          "probeable late corruption fails execution without publishing damaged result",
+          "actual abort/restart at validation, intent, link, success commit and persisted cancel intent",
+          "cancel during publication converges to successful published result",
+          "unavailable output directory remains reconciling and explicit reconciliation succeeds",
+          "identical unrelated file is preserved rather than mistaken for published hardlink",
+          "cleanup identity failure preserves file and successful result",
+          "10000 attempt history bounded pagination and slow event subscription responsiveness",
+          "512 MiB publication hash recovery keeps snapshot responsive",
+          "missing FLL is diagnosable without terminating gateway",
+          "FLL ABI and JSON negotiation diagnose old components"
+        ],
+        "passed": 15,
+        "windows": "not tested"
+      },
+      "conversion": {
+        "suite": "p2-conversion",
+        "fixtures": 12,
+        "checks": [
+          "matrix h264-mp4-True.mp4",
+          "matrix h264-mp4-False.mp4",
+          "matrix h264-mov-True.mov",
+          "matrix h264-mov-False.mov",
+          "matrix h264-mkv-True.mkv",
+          "matrix h264-mkv-False.mkv",
+          "matrix hevc-mp4-True.mp4",
+          "matrix hevc-mp4-False.mp4",
+          "matrix hevc-mov-True.mov",
+          "matrix hevc-mov-False.mov",
+          "matrix hevc-mkv-True.mkv",
+          "matrix hevc-mkv-False.mkv",
+          "three presets, legacy alias and collision-safe output",
+          "chapters identified, incompatible batch rejected before enqueue",
+          "subtitle, attachment and HEVC 10-bit facts exclude unsupported choices",
+          "mixed H264 and HEVC batch shares selection with distinct execution chains",
+          "extended language hides MP4 before enqueue and remains preserved in MKV",
+          "CLI requires conversion format and rejects unknown preset"
+        ],
+        "passed": 18,
+        "measurements": [
+          {
+            "input": "h264-mp4-True.mp4",
+            "operation": "compress",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.847,
+            "source_bytes": 387379,
+            "output_bytes": 165921,
+            "frames": 72
+          },
+          {
+            "input": "h264-mp4-True.mp4",
+            "operation": "compress",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.819,
+            "source_bytes": 387379,
+            "output_bytes": 164999,
+            "frames": 72
+          },
+          {
+            "input": "h264-mp4-True.mp4",
+            "operation": "convert",
+            "output": "mp4",
+            "mode": "remux",
+            "seconds": 2.118,
+            "source_bytes": 387379,
+            "output_bytes": 387379,
+            "frames": 72
+          },
+          {
+            "input": "h264-mp4-True.mp4",
+            "operation": "convert",
+            "output": "mkv",
+            "mode": "remux",
+            "seconds": 2.319,
+            "source_bytes": 387379,
+            "output_bytes": 386939,
+            "frames": 72
+          },
+          {
+            "input": "h264-mp4-False.mp4",
+            "operation": "compress",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.822,
+            "source_bytes": 325183,
+            "output_bytes": 103737,
+            "frames": 72
+          },
+          {
+            "input": "h264-mp4-False.mp4",
+            "operation": "compress",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.795,
+            "source_bytes": 325183,
+            "output_bytes": 103447,
+            "frames": 72
+          },
+          {
+            "input": "h264-mp4-False.mp4",
+            "operation": "convert",
+            "output": "mp4",
+            "mode": "remux",
+            "seconds": 1.894,
+            "source_bytes": 325183,
+            "output_bytes": 325183,
+            "frames": 72
+          },
+          {
+            "input": "h264-mp4-False.mp4",
+            "operation": "convert",
+            "output": "mkv",
+            "mode": "remux",
+            "seconds": 1.875,
+            "source_bytes": 325183,
+            "output_bytes": 325380,
+            "frames": 72
+          },
+          {
+            "input": "h264-mov-True.mov",
+            "operation": "compress",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.803,
+            "source_bytes": 387352,
+            "output_bytes": 165879,
+            "frames": 72
+          },
+          {
+            "input": "h264-mov-True.mov",
+            "operation": "compress",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.799,
+            "source_bytes": 387352,
+            "output_bytes": 165004,
+            "frames": 72
+          },
+          {
+            "input": "h264-mov-True.mov",
+            "operation": "convert",
+            "output": "mp4",
+            "mode": "remux",
+            "seconds": 1.894,
+            "source_bytes": 387352,
+            "output_bytes": 387337,
+            "frames": 72
+          },
+          {
+            "input": "h264-mov-True.mov",
+            "operation": "convert",
+            "output": "mkv",
+            "mode": "remux",
+            "seconds": 1.926,
+            "source_bytes": 387352,
+            "output_bytes": 386944,
+            "frames": 72
+          },
+          {
+            "input": "h264-mov-False.mov",
+            "operation": "compress",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.805,
+            "source_bytes": 325052,
+            "output_bytes": 103695,
+            "frames": 72
+          },
+          {
+            "input": "h264-mov-False.mov",
+            "operation": "compress",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.808,
+            "source_bytes": 325052,
+            "output_bytes": 103422,
+            "frames": 72
+          },
+          {
+            "input": "h264-mov-False.mov",
+            "operation": "convert",
+            "output": "mp4",
+            "mode": "remux",
+            "seconds": 1.89,
+            "source_bytes": 325052,
+            "output_bytes": 325141,
+            "frames": 72
+          },
+          {
+            "input": "h264-mov-False.mov",
+            "operation": "convert",
+            "output": "mkv",
+            "mode": "remux",
+            "seconds": 1.894,
+            "source_bytes": 325052,
+            "output_bytes": 325355,
+            "frames": 72
+          },
+          {
+            "input": "h264-mkv-True.mkv",
+            "operation": "compress",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.805,
+            "source_bytes": 386935,
+            "output_bytes": 167064,
+            "frames": 72
+          },
+          {
+            "input": "h264-mkv-True.mkv",
+            "operation": "compress",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.807,
+            "source_bytes": 386935,
+            "output_bytes": 164799,
+            "frames": 72
+          },
+          {
+            "input": "h264-mkv-True.mkv",
+            "operation": "convert",
+            "output": "mp4",
+            "mode": "remux",
+            "seconds": 1.892,
+            "source_bytes": 386935,
+            "output_bytes": 388491,
+            "frames": 72
+          },
+          {
+            "input": "h264-mkv-True.mkv",
+            "operation": "convert",
+            "output": "mkv",
+            "mode": "remux",
+            "seconds": 1.913,
+            "source_bytes": 386935,
+            "output_bytes": 386939,
+            "frames": 72
+          },
+          {
+            "input": "h264-mkv-False.mkv",
+            "operation": "compress",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.808,
+            "source_bytes": 325376,
+            "output_bytes": 104132,
+            "frames": 72
+          },
+          {
+            "input": "h264-mkv-False.mkv",
+            "operation": "compress",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.817,
+            "source_bytes": 325376,
+            "output_bytes": 103247,
+            "frames": 72
+          },
+          {
+            "input": "h264-mkv-False.mkv",
+            "operation": "convert",
+            "output": "mp4",
+            "mode": "remux",
+            "seconds": 1.888,
+            "source_bytes": 325376,
+            "output_bytes": 325559,
+            "frames": 72
+          },
+          {
+            "input": "h264-mkv-False.mkv",
+            "operation": "convert",
+            "output": "mkv",
+            "mode": "remux",
+            "seconds": 1.874,
+            "source_bytes": 325376,
+            "output_bytes": 325380,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mp4-True.mp4",
+            "operation": "compress",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.799,
+            "source_bytes": 113866,
+            "output_bytes": 137430,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mp4-True.mp4",
+            "operation": "compress",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.823,
+            "source_bytes": 113866,
+            "output_bytes": 136308,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mp4-True.mp4",
+            "operation": "convert",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.82,
+            "source_bytes": 113866,
+            "output_bytes": 137430,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mp4-True.mp4",
+            "operation": "convert",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.823,
+            "source_bytes": 113866,
+            "output_bytes": 136308,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mp4-False.mp4",
+            "operation": "compress",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.816,
+            "source_bytes": 51682,
+            "output_bytes": 75246,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mp4-False.mp4",
+            "operation": "compress",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.787,
+            "source_bytes": 51682,
+            "output_bytes": 74756,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mp4-False.mp4",
+            "operation": "convert",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.816,
+            "source_bytes": 51682,
+            "output_bytes": 75246,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mp4-False.mp4",
+            "operation": "convert",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.819,
+            "source_bytes": 51682,
+            "output_bytes": 74756,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mov-True.mov",
+            "operation": "compress",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.811,
+            "source_bytes": 113843,
+            "output_bytes": 137388,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mov-True.mov",
+            "operation": "compress",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.801,
+            "source_bytes": 113843,
+            "output_bytes": 136318,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mov-True.mov",
+            "operation": "convert",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.804,
+            "source_bytes": 113843,
+            "output_bytes": 137388,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mov-True.mov",
+            "operation": "convert",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.813,
+            "source_bytes": 113843,
+            "output_bytes": 136318,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mov-False.mov",
+            "operation": "compress",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.824,
+            "source_bytes": 51555,
+            "output_bytes": 75204,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mov-False.mov",
+            "operation": "compress",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.805,
+            "source_bytes": 51555,
+            "output_bytes": 74736,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mov-False.mov",
+            "operation": "convert",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.831,
+            "source_bytes": 51555,
+            "output_bytes": 75204,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mov-False.mov",
+            "operation": "convert",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.825,
+            "source_bytes": 51555,
+            "output_bytes": 74736,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mkv-True.mkv",
+            "operation": "compress",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.821,
+            "source_bytes": 112702,
+            "output_bytes": 138641,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mkv-True.mkv",
+            "operation": "compress",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.843,
+            "source_bytes": 112702,
+            "output_bytes": 136315,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mkv-True.mkv",
+            "operation": "convert",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.838,
+            "source_bytes": 112702,
+            "output_bytes": 138641,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mkv-True.mkv",
+            "operation": "convert",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.824,
+            "source_bytes": 112702,
+            "output_bytes": 136315,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mkv-False.mkv",
+            "operation": "compress",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.81,
+            "source_bytes": 51150,
+            "output_bytes": 75709,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mkv-False.mkv",
+            "operation": "compress",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.803,
+            "source_bytes": 51150,
+            "output_bytes": 74763,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mkv-False.mkv",
+            "operation": "convert",
+            "output": "mp4",
+            "mode": "transcode",
+            "seconds": 1.841,
+            "source_bytes": 51150,
+            "output_bytes": 75709,
+            "frames": 72
+          },
+          {
+            "input": "hevc-mkv-False.mkv",
+            "operation": "convert",
+            "output": "mkv",
+            "mode": "transcode",
+            "seconds": 1.845,
+            "source_bytes": 51150,
+            "output_bytes": 74763,
+            "frames": 72
+          },
+          {
+            "preset": "quality",
+            "crf": 18,
+            "seconds": 1.676,
+            "output_bytes": 272908,
+            "ssim": 0.985657
+          },
+          {
+            "preset": "balanced",
+            "crf": 23,
+            "seconds": 1.677,
+            "output_bytes": 165921,
+            "ssim": 0.963125
+          },
+          {
+            "preset": "small",
+            "crf": 28,
+            "seconds": 1.663,
+            "output_bytes": 110957,
+            "ssim": 0.925148
+          },
+          {
+            "preset": "h264_crf23",
+            "crf": 23,
+            "seconds": 1.664,
+            "output_bytes": 165921,
+            "ssim": 0.963125
+          }
+        ]
+      },
+      "lifecycle": {
+        "suite": "p2-lifecycle",
+        "checks": [
+          "running conversion Worker abort preserves interrupted state and cleans owned output",
+          "conversion Host crash, bounded cancel and subsequent task success",
+          "conversion abort recovery at validation, publish intent, link and successful commit",
+          "conversion cancellation intent survives Worker abort",
+          "conversion observer exit/reconnect and naming collisions",
+          "conversion rejects changed source and missing output directory",
+          "legacy publishing plan reconciles registered output before new-plan checks",
+          "old queued plan retired, history retained, schema unchanged and retry requires replanning"
+        ],
+        "passed": 8
+      },
+      "compress-edges": {
+        "suite": "media-edges",
+        "operation": "compress",
+        "platform": "darwin",
+        "checks": [
+          "VFR frames and nonzero AV offset preserved",
+          "read-only output rejected without files",
+          "real ENOSPC during encoding, no publication, owned temporary cleaned",
+          "real SQLite volume full rolls back, degrades, retains queued work on restart"
+        ],
+        "passed": 4
+      },
+      "convert-edges": {
+        "suite": "media-edges",
+        "operation": "convert",
+        "platform": "darwin",
+        "checks": [
+          "VFR frames and nonzero AV offset preserved",
+          "read-only output rejected without files",
+          "real ENOSPC during encoding, no publication, owned temporary cleaned",
+          "real SQLite volume full rolls back, degrades, retains queued work on restart"
+        ],
+        "passed": 4
+      },
+      "package": {
+        "independent_copy": true,
+        "minimal_system_path": true,
+        "no_component_overrides": true,
+        "compression_succeeded": true,
+        "conversion_succeeded": true,
+        "target_size_succeeded": true,
+        "missing_bundled_dependency_diagnosed": true
+      }
+    },
+    "rust_tests": {
+      "worker": 7,
+      "cli": 2,
+      "contracts": 2,
+      "fll": 1
+    },
+    "clippy": "passed",
+    "flutter": "analyze, 2 model tests, real Worker reconnect and CLI target task passed",
+    "artifacts": {
+      "app_signature": "passed",
+      "zip_crc": "passed",
+      "sha256": {
+        "framelean-target-size-cli-macos-arm64.zip": "0efb3c6541178ff6b735400dd25cefefffd5e74991d38d4fec6115163117f677",
+        "framelean-target-size-desktop-macos-arm64.zip": "6854f0d50366936fa97c3a8d26abc2d5a6f02ea31f3fba04976e4d6f18a84d2a"
+      },
+      "components_checked": 22,
+      "worker_links_native_media": false
+    },
+    "windows": "not tested"
+  }
+}

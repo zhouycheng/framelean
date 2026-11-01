@@ -65,10 +65,21 @@ pub(crate) fn validate(
             if let (Some(av), Some(bv)) = (&a.video, &b.video) {
                 check(
                     "display_size",
-                    av.width == bv.width
-                        && av.height == bv.height
-                        && av.sample_aspect_ratio == bv.sample_aspect_ratio,
-                    json!([av.width, av.height, av.sample_aspect_ratio]),
+                    match &plan.parameters {
+                        ProcessingParameters::Transcode { video } => {
+                            bv.width.get() == Some(&video.width)
+                                && bv.height.get() == Some(&video.height)
+                        }
+                        _ => av.width == bv.width && av.height == bv.height,
+                    } && av.sample_aspect_ratio == bv.sample_aspect_ratio,
+                    match &plan.parameters {
+                        ProcessingParameters::Transcode { video } => json!([
+                            Fact::known(video.width),
+                            Fact::known(video.height),
+                            av.sample_aspect_ratio
+                        ]),
+                        _ => json!([av.width, av.height, av.sample_aspect_ratio]),
+                    },
                     json!([bv.width, bv.height, bv.sample_aspect_ratio]),
                 );
                 check(

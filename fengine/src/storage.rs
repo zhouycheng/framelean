@@ -156,3 +156,77 @@ mod tests {
         fs::remove_dir(dir).unwrap();
     }
 }
+
+pub fn directory_identity(path: &Path) -> Result<Value> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x02000000);
+    }
+    identity(&options.open(path)?)
+}
+pub fn cleanup_workspace(id: &str, path: &Path, expected: &Value) -> Result<()> {
+    match path.symlink_metadata() {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    }
+    if path.file_name().and_then(|s| s.to_str()) != Some(id)
+        || path.symlink_metadata()?.file_type().is_symlink()
+        || expected.is_null()
+        || directory_identity(path)? != *expected
+    {
+        return Err(Error::new(
+            "cleanup_identity",
+            "cleanup",
+            "统计目录身份无法确认，已保留",
+        ));
+    }
+    let entries = fs::read_dir(path)?.collect::<std::io::Result<Vec<_>>>()?;
+    for entry in &entries {
+        let name = entry.file_name();
+        if ![
+            "pass.log",
+            "pass.log.temp",
+            "pass.log.mbtree",
+            "pass.log.mbtree.temp",
+        ]
+        .contains(&name.to_str().unwrap_or(""))
+            || !entry.file_type()?.is_file()
+        {
+            return Err(Error::new(
+                "cleanup_identity",
+                "cleanup",
+                "统计目录包含未登记文件，已保留",
+            ));
+        }
+    }
+    for entry in entries {
+        fs::remove_file(entry.path())?;
+    }
+    fs::remove_dir(path)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod workspace_tests {
+    use super::*;
+    #[test]
+    fn workspace_identity_and_unknown_files_are_preserved() {
+        let root = std::env::temp_dir().join(crate::uid());
+        let path = root.join("attempt");
+        fs::create_dir_all(&path).unwrap();
+        let id = directory_identity(&path).unwrap();
+        fs::write(path.join("pass.log"), b"stats").unwrap();
+        assert!(cleanup_workspace("other", &path, &id).is_err());
+        fs::write(path.join("user.txt"), b"keep").unwrap();
+        assert!(cleanup_workspace("attempt", &path, &id).is_err());
+        assert!(path.join("pass.log").exists());
+        fs::remove_file(path.join("user.txt")).unwrap();
+        cleanup_workspace("attempt", &path, &id).unwrap();
+        cleanup_workspace("attempt", &path, &id).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
+}

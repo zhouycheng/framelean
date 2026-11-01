@@ -1,6 +1,8 @@
 # FrameLean
 
-开源的本地媒体处理工具。当前处于 **P2：视频转换与压缩预设**，通过 CLI / Flutter → Rust Worker → 隔离 Host → FLL/libav 完成受控的视频处理。
+开源的本地媒体处理工具。当前处于 **P2：目标体积压缩与尺寸控制**，通过 CLI / Flutter → Rust Worker → 隔离 Host → FLL/libav 完成受控的视频处理。
+
+目标体积及尺寸控制用法见 [本阶段说明](docs/develop/target-size.md)。
 
 ## 当前范围
 
@@ -8,7 +10,7 @@
 - 压缩预设：画质优先 quality（CRF 18）、均衡 balanced（23，默认）、体积优先 small（28）；H.264/libx264 medium，保持尺寸和相对时间线，AAC 复制。
 - 转换：H.264 直接转封装，HEVC 使用均衡预设转为 H.264。完整候选来自 FLL，字幕、附件、章节、HDR、旋转、多轨等尚未接通的组合隐藏。
 - 进度、取消、独立后台、客户端重连、重名保护和结果校验。
-- 处理输出可能大于原文件；支持批量串行队列、重试历史与后台重启对账；目标体积压缩尚未实现。
+- 处理输出可能大于原文件；支持批量串行队列、重试历史与后台重启对账；新增严格目标体积上限和 480/720/1080 高度限制。
 
 ## CLI 入口
 
@@ -31,7 +33,7 @@ bash scripts/build/macos.sh
 
 产物：`desktop-client/build/macos/Build/Products/Release/framelean.app`。脚本将依赖复制到包内并做本机 ad-hoc 签名；这是本机技术验证包，未公证、未发布。当前 runtime 按构建机器架构编译。
 
-[Windows 构建与验收](docs/develop/p0-windows-checklist.md) · [接口与架构](docs/develop/p2-runtime.md) · [数据库 ER 图](docs/develop/p1-database.md) · [本轮验证记录](docs/develop/p2-validation.md) · [实施计划](docs/framelean-plan-roadmap.html)
+[Windows 构建与验收](docs/develop/p0-windows-checklist.md) · [接口与架构](docs/develop/target-size.md) · [数据库 ER 图](docs/develop/p1-database.md) · [本轮验证记录](docs/develop/target-size-validation.md) · [实施计划](docs/framelean-plan-roadmap.html)
 
 ## 目录
 

@@ -124,7 +124,7 @@ impl Client {
         Ok(())
     }
     pub fn call(&self, name: &str, body: Option<Value>) -> Result<Value> {
-        let url = format!("{}/v4/{name}", self.endpoint.url);
+        let url = format!("{}/v5/{name}", self.endpoint.url);
         let auth = format!("Bearer {}", self.endpoint.token);
         let response = if let Some(mut body) = body {
             if body["request_id"].is_null() {

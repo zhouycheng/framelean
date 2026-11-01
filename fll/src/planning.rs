@@ -2,7 +2,7 @@ use crate::{adaptation, capabilities};
 use fll_contracts::*;
 use serde_json::json;
 
-pub const PLANNER: &str = "video-2";
+pub const PLANNER: &str = "video-3";
 fn preset(id: &str) -> Option<(u8, &str)> {
     match id {
         "quality" => Some((18, "画质优先")),
@@ -48,7 +48,58 @@ pub(crate) fn options(media: &MediaFacts, intent: &Intent) -> Result<Choices> {
             required_facts: vec![],
         });
     }
-    let presets = if intent.operation == "convert" {
+    if intent
+        .max_height
+        .is_some_and(|h| ![480, 720, 1080].contains(&h))
+        || (intent.operation != "compress"
+            && (intent.target_bytes.is_some() || intent.max_height.is_some()))
+    {
+        diagnostics.push(Diagnostic {
+            code: "intent_unsupported".into(),
+            message: "压缩尺寸上限仅支持 480/720/1080".into(),
+            required_facts: vec![],
+        });
+    }
+    if let Some(limit) = intent.target_bytes {
+        let valid = media.size_budget.as_ref().is_some_and(|b| {
+            b.video_duration_us > 0
+                && limit > b.audio_bytes.saturating_add((limit / 50).max(65536))
+                && (limit - b.audio_bytes - (limit / 50).max(65536)) as u128 * 8 * 1_000_000
+                    / b.video_duration_us as u128
+                    >= 1000
+        });
+        if !valid {
+            diagnostics.push(Diagnostic {
+                code: if media.size_budget.is_none() {
+                    "needs_size_analysis"
+                } else {
+                    "size_budget_insufficient"
+                }
+                .into(),
+                message: "需要完整体积分析且目标必须容纳音频和封装".into(),
+                required_facts: vec!["size_budget".into()],
+            });
+        }
+    }
+    if let Some(max) = intent.max_height
+        && let Some(v) = media.tracks.iter().find_map(|t| t.video.as_ref())
+        && let (Some(w), Some(h)) = (v.width.get(), v.height.get())
+        && *h > max as i32
+        && (*w as i64 * max as i64 / *h as i64 / 2 * 2) < 2
+    {
+        diagnostics.push(Diagnostic {
+            code: "dimensions_unsupported".into(),
+            message: "缩放后宽度不足 2 像素".into(),
+            required_facts: vec![],
+        });
+    }
+    let presets = if intent.target_bytes.is_some() {
+        vec![Preset {
+            id: "target_size".into(),
+            label: "目标体积".into(),
+            aliases: vec![],
+        }]
+    } else if intent.operation == "convert" {
         vec![Preset {
             id: "auto".into(),
             label: "通用 H.264".into(),
@@ -144,6 +195,35 @@ pub(crate) fn plan(
         extension: selection.container.clone(),
         container: selection.container.clone(),
     };
+    let mut width = *v.width.get().unwrap();
+    let mut height = *v.height.get().unwrap();
+    if let Some(max) = intent.max_height
+        && height > max as i32
+    {
+        width = ((width as i64 * max as i64 / height as i64) / 2 * 2) as i32;
+        height = max as i32;
+    }
+    if width < 2 {
+        return Err(MediaError::new(
+            "dimensions_unsupported",
+            "planning",
+            "缩放后宽度不足 2 像素",
+        ));
+    }
+    let audio_bytes = media.size_budget.as_ref().map_or(0, |b| b.audio_bytes);
+    let bitrate = intent.target_bytes.map(|limit| {
+        let bytes = limit - audio_bytes - (limit / 50).max(65536);
+        ((bytes as u128 * 8 * 1_000_000
+            / media.size_budget.as_ref().unwrap().video_duration_us as u128)
+            .min(i64::MAX as u128)) as i64
+    });
+    if bitrate.is_some_and(|b| b < 1000) {
+        return Err(MediaError::new(
+            "size_budget_insufficient",
+            "planning",
+            "视频预算不足 1 kbit/s",
+        ));
+    }
     let mut p = ExecutionPlan {
         schema_version: PLAN_VERSION,
         planner_version: PLANNER.into(),
@@ -174,23 +254,38 @@ pub(crate) fn plan(
             ProcessingParameters::Transcode {
                 video: EncodingParameters {
                     encoder: "libx264".into(),
-                    crf: preset(if selection.preset == "auto" {
-                        "balanced"
+                    rate_control: if let Some(bitrate) = bitrate {
+                        RateControl::TwoPass {
+                            bitrate,
+                            target_bytes: intent.target_bytes.unwrap(),
+                            audio_bytes,
+                            max_corrections: 1,
+                        }
                     } else {
-                        &selection.preset
-                    })
-                    .unwrap()
-                    .0,
+                        RateControl::Crf {
+                            crf: preset(if selection.preset == "auto" {
+                                "balanced"
+                            } else {
+                                &selection.preset
+                            })
+                            .unwrap()
+                            .0,
+                        }
+                    },
                     preset: "medium".into(),
                     pixel_format: "yuv420p".into(),
-                    width: *v.width.get().unwrap(),
-                    height: *v.height.get().unwrap(),
+                    width,
+                    height,
                 },
             }
         },
         output,
         effects: vec![
-            "preserve_display_size",
+            if intent.max_height.is_some() {
+                "explicit_size_limit"
+            } else {
+                "preserve_display_size"
+            },
             "preserve_relative_timing",
             "copy_audio",
             if remux {
@@ -208,7 +303,23 @@ pub(crate) fn plan(
         },
         resource_hint: ResourceHint {
             max_threads: 2,
-            output_bytes: None,
+            output_bytes: intent.target_bytes,
+            workspace_bytes: if intent.target_bytes.is_some() {
+                media
+                    .size_budget
+                    .as_ref()
+                    .unwrap()
+                    .packet_count
+                    .saturating_mul(
+                        (width as u64)
+                            .div_ceil(16)
+                            .saturating_mul((height as u64).div_ceil(16))
+                            .saturating_mul(2)
+                            .saturating_add(1024),
+                    )
+            } else {
+                0
+            },
             work: if remux { "remux" } else { "video_transcode" }.into(),
         },
         plan_digest: String::new(),

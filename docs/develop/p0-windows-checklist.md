@@ -1,12 +1,12 @@
-# Windows 构建与验收 / P2、CLI 与 v4
+# Windows 构建与验收 / 目标体积、CLI 与 v5
 
 状态：**待用户实测**。macOS 验证不能替代本清单。先以 Windows x64 / NTFS 本地目录测试。
 
-当前包含独立 CLI、三压缩预设、MP4/MOV/MKV 受控转换、v4 网关和数据库 v2。独立 CLI 构建无需 Flutter；完整桌面包仍需要 Flutter。重启后等待队列保留且暂停，显式继续。全部 Windows 项目待实测。
+当前包含独立 CLI、三压缩预设、MP4/MOV/MKV 受控转换、v5 网关和 SQLite 3。独立 CLI 构建无需 Flutter；完整桌面包仍需要 Flutter。重启后等待队列保留且暂停，显式继续。全部 Windows 项目待实测。
 
 ## 1. 构建环境
 
-需要 Flutter（本轮 macOS 使用 3.47.5）、Rust MSVC 工具链、Visual Studio 的 Desktop development with C++、CMake、LLVM/libclang，以及一套匹配架构的 FFmpeg shared 开发 SDK。优先采用 FFmpeg 9.0.2，必须含 H.264/HEVC 解码器、libx264 编码器和 MP4/Matroska 封装器；头文件、导入库与 DLL 来自同一构建。构建脚本探测 ABI 1 / JSON 3 和这些能力，缺失时停止。
+需要 Flutter（本轮 macOS 使用 3.47.5）、Rust MSVC 工具链、Visual Studio 的 Desktop development with C++、CMake、LLVM/libclang，以及一套匹配架构的 FFmpeg shared 开发 SDK。优先采用 FFmpeg 9.0.2，必须含 H.264/HEVC 解码器、libx264 编码器和 MP4/Matroska 封装器；头文件、导入库与 DLL 来自同一构建。构建脚本探测 ABI 1 / JSON 4 和这些能力，缺失时停止。
 
 SDK 应具有 `include/libavcodec/avcodec.h`、`lib/avcodec.lib` 等 MSVC 可用导入库和 `bin/avcodec-*.dll` 等动态库。绑定构建需要完整 FFmpeg 头文件与各 libav 库。若只有 ffmpeg.exe，不能用于编译 FLL。LLVM 未自动发现时设置 `LIBCLANG_PATH` 指向 libclang.dll 所在目录。
 
@@ -59,7 +59,7 @@ python scripts/test/prepare_media.py
 安装 ffmpeg/ffprobe 测试工具后，可运行跨平台集成脚本：
 
 ```powershell
-python scripts/test/v4_integration.py `
+python scripts/test/v5_integration.py `
   --engine desktop-client/build/windows/x64/runner/Release/runtime/framelean-engine.exe `
   --library desktop-client/build/windows/x64/runner/Release/runtime/framelean_fll.dll `
   --cli desktop-client/build/windows/x64/runner/Release/runtime/framelean.exe `
@@ -73,7 +73,7 @@ Windows 没有 SIGSTOP，自动测试只执行普通取消，挂起 Host 的强�
 ```powershell
 $endpoint = Get-Content "$env:LOCALAPPDATA\FrameLean\runtime\endpoint.json" | ConvertFrom-Json
 $headers = @{ Authorization = "Bearer $($endpoint.token)" }
-$snapshot = Invoke-RestMethod "$($endpoint.url)/v4/snapshot" -Headers $headers
+$snapshot = Invoke-RestMethod "$($endpoint.url)/v5/snapshot" -Headers $headers
 $snapshot.active | Select-Object id, host_pid
 ```
 
@@ -98,7 +98,7 @@ $snapshot.active | Select-Object id, host_pid
 
 ## 6. P2 转换与预设
 
-先用旧客户端正式退出旧 Worker，再运行新包。HTTP 4、JSON 3、事实 2、计划 2；SQLite 仍为 2。用户原数据库保留，升级测试应使用副本。
+先用旧客户端正式退出旧 Worker，再运行新包。HTTP 5、JSON 4、事实 3、计划 3；SQLite 为 3。用户原数据库保留，升级测试应使用副本。
 
 ```powershell
 .\outputs\cli-windows\framelean.exe compress .workspace/p0-media/bbb-30s.mp4 --preset quality --format mkv --output 'D:\FrameLean-test\out' --wait
@@ -129,3 +129,18 @@ python scripts/test/packaged_cli.py --runtime outputs/cli-windows --sample .work
 | W28 | VFR 与非零音视频起始偏移，完整帧数、末帧与相对时间线保留 | 未测 |
 
 写满测试只使用可丢弃的小容量测试 VHD，禁止填充日常数据卷。`media_edges.py` 的真实写满夹具当前使用 macOS hdiutil；Windows 的 ACL/VHD 行为按 W27 手工记录。原始日志位于脚本临时目录或隔离运行目录；首次失败保留终端错误，附不含私有路径和凭证的片段。结果回填 [P2 验证记录](p2-validation.md)，Windows 通过与否以实测为准。
+
+## 目标体积与尺寸控制增量验收（待实测）
+
+当前构建需 JSON 4 / HTTP 5，SQLite 3；先用旧客户端正式退出旧 Worker。使用隔离目录及旧数据库副本。
+
+|编号|检查|状态|
+|---|---|---|
+|W29|20MB/20MiB 单位、AAC/无音轨、MP4/MKV，结果逐字节不超过上限|未测|
+|W30|480/720/1080、纵向画面、不放大、VFR/音视频偏移及末帧|未测|
+|W31|中文和空格统计目录、文件锁、取消扫描/首遍/第二遍/修正；无残留正式文件|未测|
+|W32|强制结束 Host/Worker，各遍次统计目录身份校验、重启清理及下一任务|未测|
+|W33|SQLite 2 副本升级到 3，历史保留、旧等待计划失效、旧发布登记对账|未测|
+|W34|独立 VHD 工作卷/输出卷写满；批量不可达预算不部分入队|未测|
+
+构建后运行 target_size.py、v5_integration.py、p2_conversion.py、p2_lifecycle.py 和 packaged_cli.py。参数模板见 [本阶段说明](target-size.md)。故障和磁盘测试仅在专用测试目录/卷执行。

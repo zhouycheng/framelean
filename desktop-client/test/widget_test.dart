@@ -121,7 +121,7 @@ void main() {
       model.dispose();
     },
   );
-  test('v4 reconnect, stale progress, hidden unsupported choices and restart projection', () async {
+  test('v5 reconnect, stale progress, hidden unsupported choices and restart projection', () async {
     final gateway = FakeGateway();
     final model = ProcessingModel(gateway)..start();
     gateway.controller.add({'type': 'snapshot', 'data': gateway.state});

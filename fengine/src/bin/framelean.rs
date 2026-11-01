@@ -21,6 +21,8 @@ struct Args {
 enum Action {
     Doctor,
     Analyze {
+        #[arg(long, default_value="basic",value_parser=["basic","size_budget"])]
+        profile: String,
         #[arg(required = true)]
         files: Vec<PathBuf>,
         #[arg(long)]
@@ -33,6 +35,10 @@ enum Action {
         operation: String,
         #[arg(long)]
         format: Option<String>,
+        #[arg(long, value_parser=parse_size)]
+        target_size: Option<u64>,
+        #[arg(long, value_parser=clap::value_parser!(u32))]
+        max_height: Option<u32>,
     },
     Plan {
         #[arg(required = true)]
@@ -43,6 +49,10 @@ enum Action {
         operation: String,
         #[arg(long, default_value = "mp4")]
         format: String,
+        #[arg(long, value_parser=parse_size)]
+        target_size: Option<u64>,
+        #[arg(long, value_parser=clap::value_parser!(u32))]
+        max_height: Option<u32>,
     },
     Compress {
         files: Vec<PathBuf>,
@@ -56,6 +66,10 @@ enum Action {
         wait: bool,
         #[arg(long, default_value = "mp4")]
         format: String,
+        #[arg(long, value_parser=parse_size)]
+        target_size: Option<u64>,
+        #[arg(long, value_parser=clap::value_parser!(u32))]
+        max_height: Option<u32>,
     },
     Convert {
         files: Vec<PathBuf>,
@@ -164,6 +178,8 @@ fn wait_analysis(client: &Client, analysis_ids: &[String]) -> Result<Value> {
         let snapshot = client.call("snapshot", None)?;
         let message = if snapshot["paused"] == true {
             "分析等待中：队列已暂停，可执行 framelean queue resume"
+        } else if snapshot["active"]["event"]["state"] == "scanning" {
+            "正在扫描媒体体积预算"
         } else {
             "正在分析媒体"
         };
@@ -180,8 +196,17 @@ fn prepare(
     operation: &str,
     format: &str,
     preset: Option<&str>,
+    target: Option<u64>,
+    height: Option<u32>,
 ) -> Result<Value> {
-    let intent = json!({"operation":operation,"preservation":"preserve"});
+    if target.is_some() && preset.is_some() {
+        return Err(Error::new(
+            "invalid_arguments",
+            "cli",
+            "--target-size 与 --preset 互斥",
+        ));
+    }
+    let intent = json!({"operation":operation,"preservation":"preserve","target_bytes":target,"max_height":height});
     let options = client.call(
         "options",
         Some(json!({"analysis_ids":analysis_ids,"intent":intent,"format":format})),
@@ -250,11 +275,25 @@ fn watch(client: &Client, task_ids: &[String]) -> Result<Value> {
             .collect::<Vec<_>>()
             .join(" | ");
         let snapshot = client.call("snapshot", None)?;
+        let owns_progress = tasks
+            .iter()
+            .any(|t| t["latest_attempt"]["id"] == snapshot["active"]["id"]);
+        let phase = if owns_progress {
+            match snapshot["active"]["event"]["phase"].as_str() {
+                Some("pass1") => "首遍统计",
+                Some("pass2") => "输出编码",
+                Some("size_correction") => "体积修正",
+                _ => "",
+            }
+        } else {
+            ""
+        };
         let progress = snapshot["active"]["event"]["progress"]
             .as_f64()
+            .filter(|_| owns_progress)
             .map(|p| format!(" {:.0}%", p * 100.0))
             .unwrap_or_default();
-        let line = format!("{states}{progress}");
+        let line = format!("{states} {phase}{progress}");
         if line != previous {
             eprintln!("{line}");
             previous = line;
@@ -299,27 +338,27 @@ fn run(args: &Args) -> Result<Value> {
     }
     match &args.command {
         Action::Doctor => unreachable!(),
-        Action::Analyze { files, wait } => {
+        Action::Analyze { files, wait,profile } => {
             let inputs = files
                 .iter()
                 .map(|p| absolute(p))
                 .collect::<Result<Vec<_>>>()?;
-            let accepted = write(&client, "analyze", json!({"inputs":inputs}), &root)?;
+            let accepted = write(&client, "analyze", json!({"inputs":inputs,"profile":profile}), &root)?;
             if *wait {
                 wait_analysis(&client, &ids(&accepted, "analysis_ids")?)
             } else {
                 Ok(accepted)
             }
         }
-        Action::Options { analysis_ids, operation, format } => {
-            client.call("options", Some(json!({"analysis_ids":analysis_ids,"intent":{"operation":operation,"preservation":"preserve"},"format":format})))
+        Action::Options { analysis_ids, operation, format, target_size,max_height } => {
+            client.call("options", Some(json!({"analysis_ids":analysis_ids,"intent":{"operation":operation,"preservation":"preserve","target_bytes":target_size,"max_height":max_height},"format":format})))
         }
         Action::Plan {
             analysis_ids,
             preset,
             operation,
-            format,
-        } => prepare(&client, analysis_ids, operation, format, preset.as_deref()),
+            format, target_size,max_height,
+        } => prepare(&client, analysis_ids, operation, format, preset.as_deref(),*target_size,*max_height),
         Action::Compress {
             files,
             analysis_ids,
@@ -333,23 +372,30 @@ fn run(args: &Args) -> Result<Value> {
             wait,
             ..
         } => {
-            let (operation, format, preset) = match &args.command {
-                Action::Compress { format, preset, .. } => ("compress", format.as_str(), preset.as_deref()),
-                Action::Convert { format, .. } => ("convert", format.as_str(), None),
+            let (operation, format, preset,target,height) = match &args.command {
+                Action::Compress { format, preset,target_size,max_height, .. } => ("compress", format.as_str(), preset.as_deref(),*target_size,*max_height),
+                Action::Convert { format, .. } => ("convert", format.as_str(), None,None,None),
                 _ => unreachable!(),
             };
+            if target.is_some() && preset.is_some(){return Err(Error::new("invalid_arguments","cli","--target-size 与 --preset 互斥"));}
+            if height.is_some_and(|h|![480,720,1080].contains(&h)){return Err(Error::new("invalid_arguments","cli","--max-height 仅支持 480/720/1080"));}
             let analysis_ids = if !files.is_empty() {
                 let inputs = files
                     .iter()
                     .map(|p| absolute(p))
                     .collect::<Result<Vec<_>>>()?;
-                let accepted = write(&client, "analyze", json!({"inputs":inputs}), &root)?;
+                let accepted = write(&client, "analyze", json!({"inputs":inputs,"profile":if target.is_some(){"size_budget"}else{"basic"}}), &root)?;
                 let ids = ids(&accepted, "analysis_ids")?;
                 eprintln!("分析 ID：{}", ids.join(", "));
                 wait_analysis(&client, &ids)?;
                 ids
             } else {
-                analysis_ids.clone()
+                if target.is_some() {
+                  let mut inputs=vec![];
+                  for id in analysis_ids {let a=client.call(&format!("analyses/{id}"),None)?;inputs.push(a["input"].clone());}
+                  let accepted=write(&client,"analyze",json!({"inputs":inputs,"profile":"size_budget"}),&root)?;
+                  let ids=ids(&accepted,"analysis_ids")?;wait_analysis(&client,&ids)?;ids
+                }else{analysis_ids.clone()}
             };
             if analysis_ids.is_empty() {
                 return Err(Error::new(
@@ -358,7 +404,7 @@ fn run(args: &Args) -> Result<Value> {
                     "提供文件或 --analysis-id",
                 ));
             }
-            let plans = prepare(&client, &analysis_ids, operation, format, preset)?;
+            let plans = prepare(&client, &analysis_ids, operation, format, preset,target,height)?;
             for item in plans["items"].as_array().unwrap() {
                 eprintln!("方案 {}：{} → {}", item["analysis_id"], item["result"]["parameters"]["mode"], item["result"]["output"]["container"]);
             }
@@ -570,5 +616,39 @@ mod tests {
             exit_code(&json!({"tasks":[{"latest_attempt":{"status":"succeeded"}}]})),
             0
         );
+    }
+}
+
+fn parse_size(raw: &str) -> std::result::Result<u64, String> {
+    let (number, multiplier) = if let Some(v) = raw.strip_suffix("MiB") {
+        (v, 1048576u64)
+    } else if let Some(v) = raw.strip_suffix("MB") {
+        (v, 1_000_000)
+    } else if let Some(v) = raw.strip_suffix('B') {
+        (v, 1)
+    } else {
+        return Err("大小需要 B、MB 或 MiB 单位".into());
+    };
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("大小需要正整数".into());
+    }
+    number
+        .parse::<u64>()
+        .ok()
+        .and_then(|n| n.checked_mul(multiplier))
+        .filter(|n| *n > 0)
+        .ok_or("大小为零或溢出".into())
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+    #[test]
+    fn units_are_exact_and_invalid_sizes_fail() {
+        assert_eq!(parse_size("20MB").unwrap(), 20_000_000);
+        assert_eq!(parse_size("20MiB").unwrap(), 20 * 1048576);
+        for v in ["0B", "-1MB", "1", "1.5MB", "18446744073709551615MiB"] {
+            assert!(parse_size(v).is_err());
+        }
     }
 }

@@ -172,6 +172,7 @@ pub(crate) fn inspect(input: &Input, stamp: SourceStamp) -> MediaFacts {
             })
             .collect::<Vec<_>>();
         let mut facts = MediaFacts {
+            size_budget: None,
             schema_version: FACTS_VERSION,
             analyzer_version: ANALYZER.into(),
             source_stamp: stamp,
@@ -203,9 +204,18 @@ pub(crate) fn analyze(
     cached: Option<&MediaFacts>,
     op: &Operation,
 ) -> Result<MediaFacts> {
+    analyze_profile(path, cached, false, op)
+}
+pub(crate) fn analyze_profile(
+    path: &str,
+    cached: Option<&MediaFacts>,
+    budget: bool,
+    op: &Operation,
+) -> Result<MediaFacts> {
     op.check()?;
     let before = source::stamp(Path::new(path))?;
     if let Some(c) = cached
+        && (!budget || c.size_budget.is_some())
         && c.source_stamp == before
         && c.schema_version == FACTS_VERSION
         && c.analyzer_version == ANALYZER
@@ -219,7 +229,16 @@ pub(crate) fn analyze(
     let input =
         Input::open(path, op).map_err(|e| MediaError::new("media_unreadable", "analysis", e))?;
     op.check()?;
-    let facts = inspect(&input, before.clone());
+    let mut facts = inspect(&input, before.clone());
+    if budget {
+        op.progress("scanning", None, None);
+        facts.size_budget = Some(
+            crate::backends::libav::scan_budget(&input, op)
+                .map_err(|e| MediaError::new("budget_analysis_failed", "analysis", e))?,
+        );
+        facts.facts_digest.clear();
+        facts.facts_digest = digest(&facts);
+    }
     if source::stamp(Path::new(path))? != before {
         return Err(MediaError::new(
             "source_changed",

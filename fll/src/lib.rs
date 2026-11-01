@@ -1,4 +1,4 @@
-//! ABI 1, media JSON schema 2. Only the isolated Host loads this library.
+//! ABI 1, media JSON schema 4. Only the isolated Host loads this library.
 mod adaptation;
 mod analysis;
 mod api;

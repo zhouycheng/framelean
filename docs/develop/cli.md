@@ -1,5 +1,7 @@
 # FrameLean CLI
 
+当前目标体积阶段使用 HTTP 5 / FLL JSON 4，新增参数见文末及 [当前说明](target-size.md)。队列、观察和结果语义沿用视频转换阶段。
+
 CLI 通过本地 Worker 网关执行；独立 CLI 包包含 Worker、FLL 和依赖，无需运行 Flutter。
 
 ```sh
@@ -85,4 +87,8 @@ compress 和 convert 先分析、查询有效交集、规划，再提交整批�
 
 开发与测试可设置 `FRAMELEAN_RUNTIME_DIR`、`FRAMELEAN_DATA_DIR`、`FRAMELEAN_ENGINE`、`FRAMELEAN_FLL`。独立包运行时无需这些覆盖。`doctor` 返回组件版本与恢复状态，日志在运行目录 `worker.log`、`logs/host.log`；Host 日志轮换。endpoint.json 含私有令牌，不进入仓库或问题报告。
 
-本版本 HTTP 4 / FLL JSON 3 / 事实 2 / 计划 2 / C ABI 1。旧 Worker 需用对应旧版客户端正式退出，再启动新版；新版不会自动强制替换。SQLite 保持版本 2，历史和输出保留，旧等待计划显示 `interrupted / plan_required`；重新分析并创建任务，重试不会自动改成新参数。
+本版本 HTTP 5 / FLL JSON 4 / 事实 3 / 计划 3 / C ABI 1。旧 Worker 需用对应旧版客户端正式退出，再启动新版；新版不会自动强制替换。SQLite 升级为版本 3，历史和输出保留，旧等待计划显示 `interrupted / plan_required`；重新分析并创建任务，重试不会自动改成新参数。
+
+## 目标体积阶段
+
+当前使用 HTTP 5，新增 --target-size、--max-height 及 size_budget 分析档位；参数、示例和恢复规则见 [目标体积说明](target-size.md)。本页前述队列和观察语义继续适用。

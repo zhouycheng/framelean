@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 
-from v4_integration import APIError, Worker, ffmpeg, frame_timestamps, wait
+from v5_integration import APIError, Worker, ffmpeg, frame_timestamps, wait
 
 
 @contextlib.contextmanager

@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import time
 
-from v4_integration import Worker, ffmpeg, frame_timestamps, wait
+from v5_integration import Worker, ffmpeg, frame_timestamps, wait
 
 
 def video_hashes(path):

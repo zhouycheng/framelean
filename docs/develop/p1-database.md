@@ -1,3 +1,5 @@
+> 当前 SQLite user_version 为 3。本页保留关系设计与迁移演进，目标体积阶段的新增字段及恢复规则见文末。
+
 # P1 数据库设计 / user_version 2
 
 Worker 是唯一写入者，Flutter 通过 HTTP/SSE 获取投影，Host/FLL 不访问数据库。使用独立的 framelean-v2.sqlite3，保留归档数据库。SQLite 开启 WAL、外键，迁移采用 user_version 和事务。
@@ -99,3 +101,19 @@ SQLite 保持 user_version 2 和上述关系；新的事实版本 2、执行计�
 WAL、foreign_keys=ON、synchronous=FULL；数据库由协调器线程独占写入。状态回执提交后再推送事件；progress 不落库。发布顺序为临时文件校验/哈希 → 发布意图事务 → 同卷无覆盖硬链接 → 成功事务 → 临时名称清理。取消和发布进入同一协调器，发布事务是竞争裁决点。
 
 macOS 使用文件 fsync 和目录同步；Windows 保留文件同步及 SQLite FULL，同步目录的等价行为尚待 Windows 实测。当前故障测试证明进程中断恢复，未等同于实际断电或物理拔盘验收。
+
+## 目标体积阶段：SQLite 3 设计
+
+业务关系保持任务 1:N 执行、执行 1:0..1 正式输出。执行新增 workspace_path、workspace_identity_json，复用 cleanup_state 表示输出临时文件与统计目录的清理结果。analysis 新增 analysis_profile（basic / size_budget），用于持久化异步分析档位和按档位复用缓存。先登记路径，再创建目录并登记身份，最后启动 Host；身份不匹配保留并诊断。
+
+```mermaid
+erDiagram
+ PROCESSING_TASK ||--o{ EXECUTION_ATTEMPT : 执行与重试
+ EXECUTION_ATTEMPT ||--o| OUTPUT_ARTIFACT : 正式结果
+ EXECUTION_ATTEMPT {
+  text workspace_path
+  text workspace_identity_json
+ }
+```
+
+2→3 在事务内加列；旧历史和发布登记保留，旧等待计划需要重新规划。编码遍次不单独入队；终态与启动恢复均核对工作目录身份，清理失败保留 error。
