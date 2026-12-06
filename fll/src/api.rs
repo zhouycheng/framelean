@@ -4,17 +4,30 @@ use serde_json::{Value, json};
 use std::{
     ffi::{CStr, CString, c_char},
     sync::{
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     thread,
 };
 pub struct Operation {
     pub(crate) cancel: AtomicBool,
+    pause: Mutex<bool>,
+    wake: Condvar,
     state: Mutex<OperationEvent>,
     thread: Mutex<Option<thread::JoinHandle<()>>>,
 }
 impl Operation {
+    pub(crate) fn encoding_checkpoint(&self) -> Result<()> {
+        let mut paused = self.pause.lock().unwrap();
+        if *paused && !self.cancel.load(Ordering::Relaxed) {
+            self.state.lock().unwrap().state = "paused".into();
+            while *paused && !self.cancel.load(Ordering::Relaxed) {
+                paused = self.wake.wait(paused).unwrap();
+            }
+            self.state.lock().unwrap().state = "running".into();
+        }
+        self.check()
+    }
     pub(crate) fn report(&self, value: Value) {
         self.state.lock().unwrap().result = Some(value);
     }
@@ -56,16 +69,23 @@ fn run(r: FllRequest, op: &Operation) -> Result<Value> {
         ));
     }
     let value = match r.operation {
-        FllCommand::Capabilities {} => json!(capabilities::snapshot()),
+        FllCommand::Capabilities {} => reported_capabilities(),
         FllCommand::Analyze {
             input,
             cached,
-            size_budget,
+            profile,
         } => {
+            if !["basic", "size_budget", "split"].contains(&profile.as_str()) {
+                return Err(MediaError::new(
+                    "invalid_profile",
+                    "analysis",
+                    "分析档位无效",
+                ));
+            }
             json!(analysis::analyze_profile(
                 &input,
                 cached.as_ref(),
-                size_budget,
+                &profile,
                 op
             )?)
         }
@@ -74,7 +94,7 @@ fn run(r: FllRequest, op: &Operation) -> Result<Value> {
             media,
             intent,
             selection,
-        } => json!(planning::plan(&media, &intent, &selection)?),
+        } => json!(planning::plan_set(&media, &intent, &selection)?),
         FllCommand::Execute {
             input,
             temp,
@@ -88,6 +108,14 @@ fn run(r: FllRequest, op: &Operation) -> Result<Value> {
     };
     Ok(value)
 }
+fn reported_capabilities() -> Value {
+    let mut caps = json!(capabilities::snapshot());
+    if caps["backend_versions"]["compatible"] == true {
+        caps["backend_versions"]["videotoolbox"] = json!(crate::backends::hardware::probe());
+    }
+    caps["h264_execution_pause"] = json!(cfg!(target_os = "macos") && caps["h264_encoder"] == true);
+    caps
+}
 #[unsafe(no_mangle)]
 pub extern "C" fn fll_abi_version() -> u32 {
     ABI_VERSION
@@ -95,7 +123,7 @@ pub extern "C" fn fll_abi_version() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn fll_versions() -> *mut c_char {
     encoded(
-        json!({"abi_version":ABI_VERSION,"json_version":JSON_VERSION,"capabilities":capabilities::snapshot()}),
+        json!({"abi_version":ABI_VERSION,"json_version":JSON_VERSION,"capabilities":reported_capabilities()}),
     )
 }
 fn encoded(v: Value) -> *mut c_char {
@@ -119,6 +147,8 @@ pub unsafe extern "C" fn fll_start(request: *const c_char) -> *mut Arc<Operation
         .to_string();
     let op = Arc::new(Operation {
         cancel: AtomicBool::new(false),
+        pause: Mutex::new(false),
+        wake: Condvar::new(),
         thread: Mutex::new(None),
         state: Mutex::new(OperationEvent {
             phase: None,
@@ -187,7 +217,19 @@ pub unsafe extern "C" fn fll_poll(handle: *const Arc<Operation>) -> *mut c_char 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fll_cancel(handle: *const Arc<Operation>) {
     if !handle.is_null() {
-        unsafe { &*handle }.cancel.store(true, Ordering::Relaxed);
+        let op = unsafe { &*handle };
+        let _gate = op.pause.lock().unwrap();
+        op.cancel.store(true, Ordering::Relaxed);
+        op.wake.notify_all();
+    }
+}
+/// # Safety
+/// The handle must be live. The Host serializes control messages with release.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fll_set_paused(handle: *const Arc<Operation>, paused: u8) {
+    if let Some(op) = unsafe { handle.as_ref() } {
+        *op.pause.lock().unwrap() = paused != 0;
+        op.wake.notify_all();
     }
 }
 /// # Safety
@@ -217,6 +259,8 @@ mod phase_tests {
     fn encoding_phase_is_retained_only_while_running() {
         let op = Operation {
             cancel: AtomicBool::new(false),
+            pause: Mutex::new(false),
+            wake: Condvar::new(),
             thread: Mutex::new(None),
             state: Mutex::new(OperationEvent {
                 phase: None,

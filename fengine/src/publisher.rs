@@ -27,15 +27,22 @@ pub fn publish(
             "临时文件超过方案体积上限，未发布",
         ));
     }
-    OpenOptions::new().write(true).open(temp)?.sync_all()?;
+    let file = OpenOptions::new().write(true).open(temp)?;
+    if test_fault("output_full") {
+        return Err(std::io::Error::from(std::io::ErrorKind::StorageFull).into());
+    }
+    file.sync_all()?;
+    drop(file);
     let stem = Path::new(input)
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("video");
-    let action = if plan.intent.operation == "convert" {
-        "converted"
+    let action = if let Some(segment) = &plan.segment {
+        format!("seg-{:03}", segment.index)
+    } else if plan.intent.operation == "convert" {
+        "converted".into()
     } else {
-        "compressed"
+        "compressed".into()
     };
     let extension = &plan.output.extension;
     if extension.is_empty() || !extension.bytes().all(|b| b.is_ascii_alphanumeric()) {
@@ -95,17 +102,22 @@ pub fn reconcile(row: &Value, cancel: &AtomicBool) -> Value {
     let id = row["id"].as_str().unwrap_or("");
     let result = (|| -> Result<(&str, Option<Error>)> {
         if row["final_path"].is_null() {
+            if !row["cancel_requested_at"].is_null() {
+                return Ok((
+                    "canceled",
+                    Some(Error::new("canceled", "recovery", "任务已取消")),
+                ));
+            }
             return Ok((
-                if row["cancel_requested_at"].is_null() {
-                    "interrupted"
-                } else {
-                    "canceled"
-                },
-                Some(Error::new(
-                    "interrupted",
-                    "recovery",
-                    "后台中断，未发布正式结果",
-                )),
+                "interrupted",
+                Some(
+                    Error::new(
+                        "interrupted",
+                        "recovery",
+                        "后台中断，未发布正式结果，可重试",
+                    )
+                    .retryable(),
+                ),
             ));
         }
         let path = Path::new(row["final_path"].as_str().unwrap());
@@ -153,11 +165,10 @@ pub fn reconcile(row: &Value, cancel: &AtomicBool) -> Value {
                 if path.parent().is_some_and(|p| fs::read_dir(p).is_ok()) {
                     Ok((
                         "interrupted",
-                        Some(Error::new(
-                            "output_missing",
-                            "recovery",
-                            "正式文件缺失，可重新执行",
-                        )),
+                        Some(
+                            Error::new("output_missing", "recovery", "正式文件缺失，可重新执行")
+                                .retryable(),
+                        ),
                     ))
                 } else {
                     Ok((
@@ -182,14 +193,20 @@ pub fn reconcile(row: &Value, cancel: &AtomicBool) -> Value {
     };
     json!({"id":id,"status":status,"error":error})
 }
+fn test_runtime() -> bool {
+    std::env::var_os("FRAMELEAN_TEST_MODE").as_deref() == Some(std::ffi::OsStr::new("1"))
+        && ["FRAMELEAN_DATA_DIR", "FRAMELEAN_RUNTIME_DIR"]
+            .iter()
+            .all(|name| std::env::var_os(name).is_some_and(|p| !p.is_empty()))
+}
+pub fn test_fault(point: &str) -> bool {
+    test_runtime() && std::env::var("FRAMELEAN_TEST_FAULT").ok().as_deref() == Some(point)
+}
 pub fn fault(point: &str) {
-    // Fault injection is restricted to an explicitly isolated test runtime.
-    if std::env::var_os("FRAMELEAN_TEST_MODE").as_deref() != Some(std::ffi::OsStr::new("1"))
-        || std::env::var_os("FRAMELEAN_DATA_DIR").is_none()
-    {
+    if !test_runtime() {
         return;
     }
-    if std::env::var("FRAMELEAN_TEST_FAULT").ok().as_deref() == Some(point) {
+    if test_fault(point) {
         std::process::abort();
     }
     if std::env::var("FRAMELEAN_TEST_PAUSE").ok().as_deref() == Some(point) {

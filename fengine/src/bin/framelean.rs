@@ -20,8 +20,23 @@ struct Args {
 #[derive(Subcommand)]
 enum Action {
     Doctor,
+    /// 查询已提交的分析
+    Analysis {
+        id: String,
+    },
+    Analyses {
+        #[arg(long, default_value_t = 50)]
+        limit: u16,
+        #[arg(long)]
+        cursor: Option<i64>,
+    },
+    /// 从标准输入读取已确认的方案和输出目录
+    Execute {
+        #[arg(long, required = true)]
+        stdin: bool,
+    },
     Analyze {
-        #[arg(long, default_value="basic",value_parser=["basic","size_budget"])]
+        #[arg(long, default_value="basic",value_parser=["basic","size_budget","split"])]
         profile: String,
         #[arg(required = true)]
         files: Vec<PathBuf>,
@@ -31,28 +46,28 @@ enum Action {
     Options {
         #[arg(required = true)]
         analysis_ids: Vec<String>,
-        #[arg(long, default_value = "compress", value_parser = ["compress", "convert"])]
+        #[arg(long, default_value = "compress", value_parser = ["compress", "convert", "split"])]
         operation: String,
         #[arg(long)]
         format: Option<String>,
-        #[arg(long, value_parser=parse_size)]
-        target_size: Option<u64>,
-        #[arg(long, value_parser=clap::value_parser!(u32))]
-        max_height: Option<u32>,
+        #[command(flatten)]
+        video: VideoArgs,
+        #[command(flatten)]
+        split_args: SplitArgs,
     },
     Plan {
         #[arg(required = true)]
         analysis_ids: Vec<String>,
         #[arg(long)]
         preset: Option<String>,
-        #[arg(long, default_value = "compress", value_parser = ["compress", "convert"])]
+        #[arg(long, default_value = "compress", value_parser = ["compress", "convert", "split"])]
         operation: String,
-        #[arg(long, default_value = "mp4")]
-        format: String,
-        #[arg(long, value_parser=parse_size)]
-        target_size: Option<u64>,
-        #[arg(long, value_parser=clap::value_parser!(u32))]
-        max_height: Option<u32>,
+        #[arg(long)]
+        format: Option<String>,
+        #[command(flatten)]
+        video: VideoArgs,
+        #[command(flatten)]
+        split_args: SplitArgs,
     },
     Compress {
         files: Vec<PathBuf>,
@@ -64,12 +79,10 @@ enum Action {
         preset: Option<String>,
         #[arg(long)]
         wait: bool,
-        #[arg(long, default_value = "mp4")]
-        format: String,
-        #[arg(long, value_parser=parse_size)]
-        target_size: Option<u64>,
-        #[arg(long, value_parser=clap::value_parser!(u32))]
-        max_height: Option<u32>,
+        #[arg(long)]
+        format: Option<String>,
+        #[command(flatten)]
+        video: VideoArgs,
     },
     Convert {
         files: Vec<PathBuf>,
@@ -81,6 +94,21 @@ enum Action {
         format: String,
         #[arg(long)]
         wait: bool,
+    },
+    Split {
+        files: Vec<PathBuf>,
+        #[arg(long = "analysis-id", conflicts_with = "files")]
+        analysis_ids: Vec<String>,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long)]
+        preset: Option<String>,
+        #[arg(long, default_value = "mp4")]
+        format: String,
+        #[arg(long)]
+        wait: bool,
+        #[command(flatten)]
+        split_args: SplitArgs,
     },
     Tasks {
         #[arg(long, default_value_t = 50)]
@@ -122,6 +150,109 @@ enum Action {
         #[command(subcommand)]
         command: Worker,
     },
+}
+#[derive(clap::Args, Default)]
+struct VideoArgs {
+    /// compatible 允许移除已识别的辅助元数据并逐项提示，strict 要求完整保留
+    #[arg(long, value_parser=["compatible","strict"])]
+    metadata: Option<String>,
+    #[arg(long, value_parser=parse_size)]
+    target_size: Option<u64>,
+    #[arg(long)]
+    max_height: Option<u32>,
+    #[arg(long, value_parser=["sdr","preserve"])]
+    hdr: Option<String>,
+    #[arg(long, value_parser=["software","auto","videotoolbox"])]
+    encoder: Option<String>,
+}
+impl VideoArgs {
+    fn intent(&self, operation: &str, split: Option<Value>) -> Result<Value> {
+        if operation != "compress"
+            && (self.hdr.is_some() || self.encoder.is_some() || self.metadata.is_some())
+        {
+            return Err(Error::new(
+                "invalid_arguments",
+                "cli",
+                "--metadata、--hdr 和 --encoder 仅用于压缩",
+            ));
+        }
+        let preservation = if operation == "compress" && self.metadata.as_deref() != Some("strict")
+        {
+            "compatible"
+        } else {
+            "preserve"
+        };
+        let mut intent = json!({"operation":operation,"preservation":preservation,
+            "target_bytes":self.target_size,"max_height":self.max_height});
+        if let Some(rule) = split {
+            intent["split"] = rule;
+        }
+        if let Some(hdr) = &self.hdr {
+            intent["hdr"] = json!(hdr);
+        }
+        if let Some(encoder) = &self.encoder {
+            intent["encoder"] = json!(encoder);
+        }
+        Ok(intent)
+    }
+}
+
+#[derive(clap::Args, Default)]
+#[group(multiple = true)]
+struct SplitArgs {
+    #[arg(long,value_parser=parse_time,group="split_rule")]
+    duration: Option<i64>,
+    #[arg(long="range",value_parser=parse_range,group="split_rule")]
+    ranges: Vec<fll_contracts::TimeRange>,
+    #[arg(long, group = "split_rule")]
+    chapters: bool,
+    #[arg(long,default_value="accurate",value_parser=["accurate","fast"],group="split_mode")]
+    mode: String,
+}
+impl SplitArgs {
+    fn value(&self) -> Option<Value> {
+        if let Some(duration) = self.duration {
+            Some(json!({"rule":"duration","duration_us":duration,"mode":self.mode}))
+        } else if !self.ranges.is_empty() {
+            Some(json!({"rule":"ranges","ranges":self.ranges,"mode":self.mode}))
+        } else if self.chapters {
+            Some(json!({"rule":"chapters","mode":self.mode}))
+        } else {
+            None
+        }
+    }
+}
+fn parse_time(s: &str) -> std::result::Result<i64, String> {
+    let (whole, fraction) = s.split_once('.').unwrap_or((s, ""));
+    if whole.is_empty()
+        || !whole.bytes().all(|b| b.is_ascii_digit())
+        || fraction.len() > 6
+        || !fraction.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err("时间使用最多六位小数的非负秒数".into());
+    }
+    let seconds = whole.parse::<i64>().map_err(|_| "时间超出范围")?;
+    seconds
+        .checked_mul(1_000_000)
+        .and_then(|v| {
+            v.checked_add(if fraction.is_empty() {
+                0
+            } else {
+                fraction.parse::<i64>().unwrap() * 10i64.pow(6 - fraction.len() as u32)
+            })
+        })
+        .ok_or("时间超出范围".into())
+}
+fn parse_range(s: &str) -> std::result::Result<fll_contracts::TimeRange, String> {
+    let (a, b) = s.split_once(':').ok_or("区间需要 START:END 秒数")?;
+    let r = fll_contracts::TimeRange {
+        start_us: parse_time(a)?,
+        end_us: parse_time(b)?,
+    };
+    if r.end_us <= r.start_us {
+        return Err("区间终点必须大于起点".into());
+    }
+    Ok(r)
 }
 #[derive(Subcommand)]
 enum Queue {
@@ -179,7 +310,7 @@ fn wait_analysis(client: &Client, analysis_ids: &[String]) -> Result<Value> {
         let message = if snapshot["paused"] == true {
             "分析等待中：队列已暂停，可执行 framelean queue resume"
         } else if snapshot["active"]["event"]["state"] == "scanning" {
-            "正在扫描媒体体积预算"
+            "正在扫描媒体"
         } else {
             "正在分析媒体"
         };
@@ -193,49 +324,22 @@ fn wait_analysis(client: &Client, analysis_ids: &[String]) -> Result<Value> {
 fn prepare(
     client: &Client,
     analysis_ids: &[String],
-    operation: &str,
-    format: &str,
+    format: Option<&str>,
     preset: Option<&str>,
-    target: Option<u64>,
-    height: Option<u32>,
+    intent: &Value,
 ) -> Result<Value> {
-    if target.is_some() && preset.is_some() {
+    if !intent["target_bytes"].is_null() && preset.is_some() {
         return Err(Error::new(
             "invalid_arguments",
             "cli",
             "--target-size 与 --preset 互斥",
         ));
     }
-    let intent = json!({"operation":operation,"preservation":"preserve","target_bytes":target,"max_height":height});
     let options = client.call(
         "options",
         Some(json!({"analysis_ids":analysis_ids,"intent":intent,"format":format})),
     )?;
-    let choices = options["available_choices"]
-        .as_array()
-        .ok_or_else(|| Error::new("response_invalid", "cli", "缺少可用选项"))?;
-    let preset = preset.map(|requested| {
-        options["presets"]
-            .as_array()
-            .and_then(|presets| {
-                presets.iter().find(|p| {
-                    p["id"] == requested
-                        || p["aliases"]
-                            .as_array()
-                            .is_some_and(|a| a.iter().any(|v| v == requested))
-                })
-            })
-            .and_then(|p| p["id"].as_str())
-            .unwrap_or(requested)
-    });
-    let selection = choices
-        .iter()
-        .find(|c| preset.is_none_or(|p| c["preset"].as_str() == Some(p)))
-        .cloned()
-        .ok_or_else(|| {
-            Error::new("no_viable_plan", "planning", "所选素材没有共同可执行方案")
-                .details(options.clone())
-        })?;
+    let selection = framelean_engine::select_option(&options, preset, format)?;
     let plans = client.call(
         "plan",
         Some(json!({"analysis_ids":analysis_ids,"selection":selection,"intent":intent})),
@@ -250,8 +354,34 @@ fn prepare(
     }
     Ok(plans)
 }
+fn print_metadata(input: &str, warnings: &Value) {
+    for warning in warnings.as_array().into_iter().flatten() {
+        if let Some(message) = warning["message"].as_str() {
+            eprintln!("元数据提示 {input}：{message}");
+        }
+    }
+}
+fn execute_plans(client: &Client, plans: &Value, directory: &str, root: &str) -> Result<Value> {
+    for item in plans["items"].as_array().unwrap() {
+        print_metadata(
+            item["input"].as_str().unwrap_or(""),
+            &item["result"]["plans"][0]["metadata_warnings"],
+        );
+    }
+    let items = plans["items"].as_array().unwrap().iter().map(|p| json!({
+        "analysis_id": p["analysis_id"], "intent": p["result"]["intent"],
+        "selection": p["result"]["selection"], "expected_plan_set_digest": p["result"]["plan_set_digest"],
+    })).collect::<Vec<_>>();
+    write(
+        client,
+        "execute",
+        json!({"items":items, "output_directory":directory}),
+        root,
+    )
+}
 fn watch(client: &Client, task_ids: &[String]) -> Result<Value> {
     let mut previous = String::new();
+    let mut warned = std::collections::HashSet::new();
     loop {
         let mut tasks = vec![];
         let mut pending = false;
@@ -261,6 +391,16 @@ fn watch(client: &Client, task_ids: &[String]) -> Result<Value> {
                 t["latest_attempt"]["status"].as_str(),
                 Some("queued" | "running" | "validating" | "publishing")
             );
+            if t["metadata_warnings"]
+                .as_array()
+                .is_some_and(|v| !v.is_empty())
+                && warned.insert(id)
+            {
+                print_metadata(
+                    t["task"]["input"].as_str().unwrap_or(id),
+                    &t["metadata_warnings"],
+                );
+            }
             tasks.push(t);
         }
         let states = tasks
@@ -269,7 +409,11 @@ fn watch(client: &Client, task_ids: &[String]) -> Result<Value> {
                 format!(
                     "{}: {}",
                     t["task"]["id"].as_str().unwrap_or(""),
-                    t["latest_attempt"]["status"].as_str().unwrap_or("unknown")
+                    if t["execution_preempted"] == true {
+                        "已让位，等待恢复"
+                    } else {
+                        t["latest_attempt"]["status"].as_str().unwrap_or("unknown")
+                    }
                 )
             })
             .collect::<Vec<_>>()
@@ -278,7 +422,9 @@ fn watch(client: &Client, task_ids: &[String]) -> Result<Value> {
         let owns_progress = tasks
             .iter()
             .any(|t| t["latest_attempt"]["id"] == snapshot["active"]["id"]);
-        let phase = if owns_progress {
+        let phase = if owns_progress && snapshot["active"]["event"]["state"] == "paused" {
+            "执行已暂停"
+        } else if owns_progress {
             match snapshot["active"]["event"]["phase"].as_str() {
                 Some("pass1") => "首遍统计",
                 Some("pass2") => "输出编码",
@@ -334,68 +480,208 @@ fn run(args: &Args) -> Result<Value> {
         .clone()
         .unwrap_or_else(framelean_engine::uid);
     if root.is_empty() || root.len() > 90 {
-        return Err(Error::new("request_id", "cli", "request-id 需要 1–90 字符"));
+        return Err(Error::new(
+            "request_id",
+            "cli",
+            "request-id 需要 1–90 个 UTF-8 字节",
+        ));
     }
     match &args.command {
         Action::Doctor => unreachable!(),
-        Action::Analyze { files, wait,profile } => {
+        Action::Analysis { id } => client.call(&format!("analyses/{id}"), None),
+        Action::Execute { .. } => {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            std::io::stdin().take(65537).read_to_end(&mut bytes)?;
+            if bytes.len() > 65536 {
+                return Err(Error::new("request_size", "cli", "请求超过 64 KiB"));
+            }
+            let mut body: Value = serde_json::from_slice(&bytes)?;
+            if !body.as_object().is_some_and(|v| {
+                v.len() == 2 && v.contains_key("items") && v.contains_key("output_directory")
+            }) {
+                return Err(Error::new(
+                    "invalid_arguments",
+                    "cli",
+                    "需要 items 和 output_directory 两个字段",
+                ));
+            }
+            let path = body["output_directory"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| Error::new("invalid_arguments", "cli", "需要输出目录"))?;
+            body["output_directory"] = json!(absolute(Path::new(path))?);
+            write(&client, "execute", body, &root)
+        }
+        Action::Analyze {
+            files,
+            wait,
+            profile,
+        } => {
             let inputs = files
                 .iter()
                 .map(|p| absolute(p))
                 .collect::<Result<Vec<_>>>()?;
-            let accepted = write(&client, "analyze", json!({"inputs":inputs,"profile":profile}), &root)?;
-            if *wait {
-                wait_analysis(&client, &ids(&accepted, "analysis_ids")?)
-            } else {
-                Ok(accepted)
+            let accepted = write(
+                &client,
+                "analyze",
+                json!({"inputs":inputs,"profile":profile}),
+                &root,
+            )?;
+            if !wait {
+                return Ok(accepted);
             }
+            let aids = ids(&accepted, "analysis_ids")?;
+            wait_analysis(&client, &aids)
         }
-        Action::Options { analysis_ids, operation, format, target_size,max_height } => {
-            client.call("options", Some(json!({"analysis_ids":analysis_ids,"intent":{"operation":operation,"preservation":"preserve","target_bytes":target_size,"max_height":max_height},"format":format})))
+        Action::Options {
+            analysis_ids,
+            operation,
+            format,
+            video,
+            split_args,
+        } => {
+            let intent = video.intent(operation, split_args.value())?;
+            client.call(
+                "options",
+                Some(json!({"analysis_ids":analysis_ids,"intent":intent,"format":format})),
+            )
         }
         Action::Plan {
             analysis_ids,
             preset,
             operation,
-            format, target_size,max_height,
-        } => prepare(&client, analysis_ids, operation, format, preset.as_deref(),*target_size,*max_height),
+            format,
+            video,
+            split_args,
+        } => {
+            let intent = video.intent(operation, split_args.value())?;
+            prepare(
+                &client,
+                analysis_ids,
+                format.as_deref(),
+                preset.as_deref(),
+                &intent,
+            )
+        }
         Action::Compress {
             files,
             analysis_ids,
             output,
             wait,
             ..
-        } | Action::Convert {
+        }
+        | Action::Convert {
+            files,
+            analysis_ids,
+            output,
+            wait,
+            ..
+        }
+        | Action::Split {
             files,
             analysis_ids,
             output,
             wait,
             ..
         } => {
-            let (operation, format, preset,target,height) = match &args.command {
-                Action::Compress { format, preset,target_size,max_height, .. } => ("compress", format.as_str(), preset.as_deref(),*target_size,*max_height),
-                Action::Convert { format, .. } => ("convert", format.as_str(), None,None,None),
+            let defaults = VideoArgs::default();
+            let (operation, format, preset, video, split) = match &args.command {
+                Action::Compress {
+                    format,
+                    preset,
+                    video,
+                    ..
+                } => (
+                    "compress",
+                    format.as_deref(),
+                    preset.as_deref(),
+                    video,
+                    None,
+                ),
+                Action::Convert { format, .. } => {
+                    ("convert", Some(format.as_str()), None, &defaults, None)
+                }
+                Action::Split {
+                    format,
+                    preset,
+                    split_args,
+                    ..
+                } => (
+                    "split",
+                    Some(format.as_str()),
+                    preset.as_deref(),
+                    &defaults,
+                    split_args.value(),
+                ),
                 _ => unreachable!(),
             };
-            if target.is_some() && preset.is_some(){return Err(Error::new("invalid_arguments","cli","--target-size 与 --preset 互斥"));}
-            if height.is_some_and(|h|![480,720,1080].contains(&h)){return Err(Error::new("invalid_arguments","cli","--max-height 仅支持 480/720/1080"));}
+            let target = video.target_size;
+            let height = video.max_height;
+            if operation == "split" && split.is_none() {
+                return Err(Error::new(
+                    "invalid_arguments",
+                    "cli",
+                    "split 需要 --duration、--range 或 --chapters",
+                ));
+            }
+            let profile = if operation == "split" {
+                "split"
+            } else if target.is_some() {
+                "size_budget"
+            } else {
+                "basic"
+            };
+            if target.is_some() && preset.is_some() {
+                return Err(Error::new(
+                    "invalid_arguments",
+                    "cli",
+                    "--target-size 与 --preset 互斥",
+                ));
+            }
+            if height.is_some_and(|h| ![480, 720, 1080].contains(&h)) {
+                return Err(Error::new(
+                    "invalid_arguments",
+                    "cli",
+                    "--max-height 仅支持 480/720/1080",
+                ));
+            }
+            let output_path = absolute(output)?;
+            let intent = video.intent(operation, split)?;
             let analysis_ids = if !files.is_empty() {
                 let inputs = files
                     .iter()
                     .map(|p| absolute(p))
                     .collect::<Result<Vec<_>>>()?;
-                let accepted = write(&client, "analyze", json!({"inputs":inputs,"profile":if target.is_some(){"size_budget"}else{"basic"}}), &root)?;
+                let accepted = write(
+                    &client,
+                    "analyze",
+                    json!({"inputs":inputs,"profile":profile}),
+                    &root,
+                )?;
                 let ids = ids(&accepted, "analysis_ids")?;
                 eprintln!("分析 ID：{}", ids.join(", "));
                 wait_analysis(&client, &ids)?;
                 ids
             } else {
-                if target.is_some() {
-                  let mut inputs=vec![];
-                  for id in analysis_ids {let a=client.call(&format!("analyses/{id}"),None)?;inputs.push(a["input"].clone());}
-                  let accepted=write(&client,"analyze",json!({"inputs":inputs,"profile":"size_budget"}),&root)?;
-                  let ids=ids(&accepted,"analysis_ids")?;wait_analysis(&client,&ids)?;ids
-                }else{analysis_ids.clone()}
+                if target.is_some() || operation == "split" {
+                    let mut inputs = vec![];
+                    for id in analysis_ids {
+                        let a = client.call(&format!("analyses/{id}"), None)?;
+                        inputs.push(a["input"].clone());
+                    }
+                    let accepted = write(
+                        &client,
+                        "analyze",
+                        json!({"inputs":inputs,"profile":profile}),
+                        &root,
+                    )?;
+                    let ids = ids(&accepted, "analysis_ids")?;
+                    wait_analysis(&client, &ids)?;
+                    ids
+                } else {
+                    analysis_ids.clone()
+                }
             };
             if analysis_ids.is_empty() {
                 return Err(Error::new(
@@ -404,17 +690,16 @@ fn run(args: &Args) -> Result<Value> {
                     "提供文件或 --analysis-id",
                 ));
             }
-            let plans = prepare(&client, &analysis_ids, operation, format, preset,target,height)?;
+            let plans = prepare(&client, &analysis_ids, format, preset, &intent)?;
             for item in plans["items"].as_array().unwrap() {
-                eprintln!("方案 {}：{} → {}", item["analysis_id"], item["result"]["parameters"]["mode"], item["result"]["output"]["container"]);
+                eprintln!(
+                    "方案 {}：{} → {}",
+                    item["analysis_id"],
+                    item["result"]["plans"][0]["parameters"]["mode"],
+                    item["result"]["plans"][0]["output"]["container"]
+                );
             }
-            let items=plans["items"].as_array().unwrap().iter().map(|p|json!({"analysis_id":p["analysis_id"],"intent":p["result"]["intent"],"selection":p["result"]["selection"],"expected_plan_digest":p["result"]["plan_digest"]})).collect::<Vec<_>>();
-            let accepted = write(
-                &client,
-                "execute",
-                json!({"items":items,"output_directory":absolute(output)?}),
-                &root,
-            )?;
+            let accepted = execute_plans(&client, &plans, &output_path, &root)?;
             if *wait {
                 eprintln!("任务已入队：{}", accepted["task_ids"]);
                 watch(&client, &ids(&accepted, "task_ids")?)
@@ -422,9 +707,14 @@ fn run(args: &Args) -> Result<Value> {
                 Ok(accepted)
             }
         }
-        Action::Tasks { limit, cursor } => client.call(
+        Action::Analyses { limit, cursor } | Action::Tasks { limit, cursor } => client.call(
             &format!(
-                "tasks?limit={limit}{}",
+                "{}?limit={limit}{}",
+                if matches!(args.command, Action::Analyses { .. }) {
+                    "analyses"
+                } else {
+                    "tasks"
+                },
                 cursor.map(|c| format!("&cursor={c}")).unwrap_or_default()
             ),
             None,
@@ -478,12 +768,23 @@ fn run(args: &Args) -> Result<Value> {
         Action::Worker { command } => match command {
             Worker::Start | Worker::Status => client.call("health", None),
             Worker::Stop => {
-                let response = write(&client, "shutdown", json!({}), &root)?;
+                let endpoint = framelean_engine::runtime_dir().join("endpoint.json");
+                let stop = || write(&client, "shutdown", json!({}), &root);
+                let mut receipt = stop();
+                if receipt
+                    .as_ref()
+                    .is_err_and(|error| error.code == "command_timeout")
+                {
+                    if endpoint.try_exists()? {
+                        receipt = stop();
+                    }
+                    if receipt.is_err() && !endpoint.try_exists()? {
+                        return Ok(json!({"request_id":format!("{root}:shutdown"),"stopped":true}));
+                    }
+                }
+                let response = receipt?;
                 for _ in 0..150 {
-                    if !framelean_engine::runtime_dir()
-                        .join("endpoint.json")
-                        .exists()
-                    {
+                    if !endpoint.try_exists()? {
                         return Ok(response);
                     }
                     thread::sleep(Duration::from_millis(100));
@@ -498,6 +799,13 @@ fn run(args: &Args) -> Result<Value> {
     }
 }
 fn exit_code(value: &Value) -> i32 {
+    if value["summary"]["failed"].as_u64().unwrap_or(0) > 0
+        && value["failures"]
+            .as_array()
+            .is_none_or(|items| items.iter().any(|item| item["status"] != "canceled"))
+    {
+        return 4;
+    }
     if value["lifecycle"] == "degraded" {
         return 3;
     }
@@ -516,6 +824,9 @@ fn exit_code(value: &Value) -> i32 {
         {
             return 5;
         }
+    }
+    if value.get("analysis_ids").is_none() {
+        return 0;
     }
     if value["items"].as_array().is_some_and(|items| {
         items
@@ -554,6 +865,14 @@ fn main() {
     match run(&args) {
         Ok(value) => {
             let code = exit_code(&value);
+            if matches!(args.command, Action::Retry { .. } | Action::Execute { .. }) {
+                for entry in value["metadata"].as_array().into_iter().flatten() {
+                    print_metadata(
+                        entry["input"].as_str().unwrap_or(""),
+                        &entry["metadata_warnings"],
+                    );
+                }
+            }
             if args.json {
                 println!("{value}");
             } else {
@@ -564,11 +883,17 @@ fn main() {
         Err(e) => {
             let code = if matches!(
                 e.code.as_str(),
-                "worker_unavailable"
+                "query_busy"
+                    | "worker_unavailable"
                     | "component_unavailable"
                     | "protocol_mismatch"
                     | "endpoint_invalid"
                     | "recovery_pending"
+                    | "worker_not_ready"
+                    | "worker_stopping"
+                    | "database_unavailable"
+                    | "command_timeout"
+                    | "shutdown_pending"
             ) {
                 3
             } else {
@@ -578,7 +903,7 @@ fn main() {
                 println!("{}", json!({"error":e}));
             } else {
                 eprintln!("{e}");
-                if !e.details.is_null() {
+                if !e.details.is_null() && e.code != "no_viable_plan" {
                     eprintln!("{}", serde_json::to_string_pretty(&e.details).unwrap());
                 }
             }
@@ -590,6 +915,42 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn metadata_policy_is_scoped_to_compression() {
+        let defaults = VideoArgs::default();
+        assert_eq!(
+            defaults.intent("compress", None).unwrap()["preservation"],
+            "compatible"
+        );
+        for op in ["convert", "split"] {
+            assert_eq!(
+                defaults.intent(op, None).unwrap()["preservation"],
+                "preserve"
+            );
+        }
+        let strict = VideoArgs {
+            metadata: Some("strict".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            strict.intent("compress", None).unwrap()["preservation"],
+            "preserve"
+        );
+        assert!(strict.intent("split", None).is_err());
+    }
+    #[test]
+    fn explicit_media_options() {
+        for options in [vec!["compress", "a", "-o", "out", "--hdr", "unknown"]] {
+            assert!(Args::try_parse_from(["framelean"].into_iter().chain(options)).is_err());
+        }
+        let video = VideoArgs {
+            hdr: Some("sdr".into()),
+            encoder: Some("auto".into()),
+            ..Default::default()
+        };
+        assert_eq!(video.intent("compress", None).unwrap()["encoder"], "auto");
+        assert!(video.intent("convert", None).is_err());
+    }
     #[test]
     fn cancel_target_and_terminal_exit_codes() {
         assert!(Args::try_parse_from(["framelean", "cancel"]).is_err());

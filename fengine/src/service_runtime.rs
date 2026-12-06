@@ -75,7 +75,7 @@ pub fn worker(library: PathBuf) -> Result<()> {
     let streams = Arc::new(AtomicUsize::new(0));
     while !service.stopped.load(Ordering::SeqCst) {
         if let Some(req) = server.recv_timeout(Duration::from_millis(100))? {
-            let sse = req.url().starts_with("/v5/events");
+            let sse = req.url().starts_with("/v6/events");
             if active.load(Ordering::SeqCst) >= 16 || (sse && streams.load(Ordering::SeqCst) >= 8) {
                 gateway::reply(
                     req,

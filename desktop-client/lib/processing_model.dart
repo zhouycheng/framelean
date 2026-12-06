@@ -235,7 +235,7 @@ class ProcessingModel extends ChangeNotifier {
           'analysis_id': item['analysis_id'],
           'intent': plan['intent'],
           'selection': plan['selection'],
-          'expected_plan_digest': plan['plan_digest'],
+          'expected_plan_set_digest': plan['plan_set_digest'],
         });
       }
       await gateway.call('execute', {

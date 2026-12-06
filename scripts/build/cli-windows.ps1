@@ -17,13 +17,25 @@ Copy-Item fll/target/release/framelean_fll.dll $runtime
 Copy-Item (Join-Path $FFmpegRoot 'bin/*.dll') $runtime
 $probe = & (Join-Path $runtime 'framelean-engine.exe') probe (Join-Path (Resolve-Path $runtime).Path 'framelean_fll.dll'); Check-Native
 $component = $probe | ConvertFrom-Json
-if ($component.abi_version -ne 1 -or $component.json_version -ne 4 -or
+if ($component.abi_version -ne 1 -or $component.json_version -ne 5 -or
     -not $component.capabilities.h264_encoder -or
     $component.capabilities.video_decoders -notcontains 'h264' -or
     $component.capabilities.video_decoders -notcontains 'hevc' -or
     $component.capabilities.output_containers -notcontains 'mp4' -or
     $component.capabilities.output_containers -notcontains 'mkv') {
-    throw 'Target-size build requires ABI 1 / JSON 4, H264 and HEVC decoders, libx264, MP4 and Matroska muxers'
+    throw 'Target-size build requires ABI 1 / JSON 5, H264 and HEVC decoders, libx264, MP4 and Matroska muxers'
+}
+foreach ($encoder in @('aac','libmp3lame','flac','pcm_s16le','pcm_s24le')) {
+    if ($component.capabilities.audio_encoders -notcontains $encoder) { throw "Missing audio encoder: $encoder" }
+}
+foreach ($encoder in @('mjpeg','png','libwebp')) {
+    if ($component.capabilities.image_encoders -notcontains $encoder) { throw "Missing image encoder: $encoder" }
+}
+foreach ($decoder in @('aac','mp3','flac','pcm_s16le','pcm_s24le')) {
+    if ($component.capabilities.audio_decoders -notcontains $decoder) { throw "Missing audio decoder: $decoder" }
+}
+foreach ($decoder in @('mjpeg','png','webp')) {
+    if ($component.capabilities.image_decoders -notcontains $decoder) { throw "Missing image decoder: $decoder" }
 }
 Write-Output $probe
 Write-Output "CLI bundle: $runtime (copy the entire directory)"

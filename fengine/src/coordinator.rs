@@ -350,7 +350,7 @@ impl Coordinator {
                     ));
                 }
                 let profile = body["profile"].as_str().unwrap_or("basic");
-                if !["basic", "size_budget"].contains(&profile) {
+                if !["basic", "size_budget", "split"].contains(&profile) {
                     return Err(Error::new("invalid_profile", "analysis", "分析档位无效"));
                 }
                 let mut ids = vec![];
@@ -371,6 +371,7 @@ impl Coordinator {
                 let Preparation::Tasks(tasks) = prepared else {
                     return Err(Error::new("invalid_request", "command", "缺少处理方案"));
                 };
+                let mut mapping = vec![];
                 let mut tids = vec![];
                 let mut aids = vec![];
                 for p in tasks {
@@ -381,8 +382,10 @@ impl Coordinator {
                     let task = crate::uid();
                     tx.execute("INSERT INTO processing_task(id,analysis_id,preset_json,output_directory,created_at,intent_json,plan_json,plan_digest) VALUES(?1,?2,?3,?4,unixepoch(),?5,?6,?7)",params![task,p.analysis_id,serde_json::to_string(&p.plan.selection)?,p.output,serde_json::to_string(&p.plan.intent)?,serde_json::to_string(&p.plan)?,p.plan.plan_digest])?;
                     aids.push(enqueue(&tx, &task)?);
+                    mapping.push(json!({"analysis_id":p.analysis_id,"segment":p.plan.segment,"task_id":task}));
                     tids.push(task);
                 }
+                response["outputs"] = json!(mapping);
                 response["task_ids"] = json!(tids);
                 response["attempt_ids"] = json!(aids);
             }
@@ -494,6 +497,9 @@ impl Coordinator {
                 }
             }
             _ => return Err(Error::new("unknown_command", "command", "未知命令")),
+        }
+        if let Some(tasks) = response["task_ids"].as_array() {
+            response["metadata"] = json!(queries::submission_metadata(&tx, tasks)?);
         }
         tx.execute(
             "INSERT INTO request_receipts VALUES(?1,?2,?3)",
@@ -817,7 +823,7 @@ fn execute_job(
             FllCommand::Analyze {
                 input: input.clone(),
                 cached: cached.and_then(|v| serde_json::from_value(v).ok()),
-                size_budget: job["analysis_profile"] == "size_budget",
+                profile: job["analysis_profile"].as_str().unwrap_or("basic").into(),
             }
         } else {
             let path = temp.as_ref().unwrap();
@@ -866,7 +872,7 @@ fn execute_job(
                 temp: path.to_string_lossy().into_owned(),
                 workspace: workspace.to_string_lossy().into_owned(),
                 media: serde_json::from_value::<MediaFacts>(job["media_json"].clone())?,
-                plan: serde_json::from_value::<ExecutionPlan>(job["plan_json"].clone())
+                plan: serde_json::from_value::<Box<ExecutionPlan>>(job["plan_json"].clone())
                     .map_err(|_| Error::new("plan_required", "execute", "该任务需要重新规划"))?,
                 grant: ResourceGrant::default(),
             }

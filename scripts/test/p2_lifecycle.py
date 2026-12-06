@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import time
 
-from v5_integration import Worker, ffmpeg, rejects, wait
+from v6_integration import Worker, ffmpeg, rejects, wait
 
 
 def main():

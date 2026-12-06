@@ -123,8 +123,36 @@ impl Client {
         command.spawn()?;
         Ok(())
     }
-    pub fn call(&self, name: &str, body: Option<Value>) -> Result<Value> {
-        let url = format!("{}/v5/{name}", self.endpoint.url);
+    pub fn call(&self, name: &str, mut body: Option<Value>) -> Result<Value> {
+        if let Some(body) = &mut body
+            && body["request_id"].is_null()
+        {
+            body["request_id"] = json!(crate::uid());
+        }
+        let started = Instant::now();
+        loop {
+            let result = self.call_once(name, body.clone());
+            let busy = match &result {
+                Ok(v) => v["items"]
+                    .as_array()
+                    .is_some_and(|items| items.iter().any(|i| busy_error(&i["error"]))),
+                Err(e) => busy_error(&json!(e)),
+            };
+            if !busy {
+                return result;
+            }
+            if started.elapsed() >= Duration::from_secs(3) {
+                return Err(Error::new(
+                    "query_busy",
+                    "planning",
+                    "方案查询繁忙，请稍后重试",
+                ));
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+    fn call_once(&self, name: &str, body: Option<Value>) -> Result<Value> {
+        let url = format!("{}/v6/{name}", self.endpoint.url);
         let auth = format!("Bearer {}", self.endpoint.token);
         let response = if let Some(mut body) = body {
             if body["request_id"].is_null() {
@@ -178,5 +206,74 @@ impl Client {
             }
             thread::sleep(Duration::from_millis(200));
         }
+    }
+}
+
+fn busy_error(error: &Value) -> bool {
+    error["code"] == "query_busy"
+        || error["details"]["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|i| busy_error(&i["error"])))
+}
+
+#[cfg(test)]
+mod query_tests {
+    use super::*;
+    #[test]
+    fn busy_plan_and_batch_retry_keep_the_original_request_ids() {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.server_addr());
+        let work = thread::spawn(move || {
+            let mut ids = vec![];
+            for (status, value) in [
+                (200, json!({"items":[{"error":{"code":"query_busy"}}]})),
+                (200, json!({"available_choices":["ready"]})),
+                (
+                    400,
+                    json!({"error":Error::new("batch_invalid","planning","busy fixture").details(json!({"items":[{"error":{"code":"query_busy"}}]}))}),
+                ),
+                (200, json!({"task_ids":["one-task"]})),
+            ] {
+                let mut req = server
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .unwrap();
+                let mut body = String::new();
+                req.as_reader().read_to_string(&mut body).unwrap();
+                ids.push(serde_json::from_str::<Value>(&body).unwrap()["request_id"].clone());
+                req.respond(
+                    tiny_http::Response::from_string(value.to_string()).with_status_code(status),
+                )
+                .unwrap();
+            }
+            ids
+        });
+        let client = Client {
+            endpoint: Endpoint {
+                protocol_version: fll_contracts::HTTP_VERSION,
+                url,
+                token: "local-fixture".into(),
+            },
+            http: ureq::Agent::config_builder()
+                .proxy(None)
+                .http_status_as_error(false)
+                .build()
+                .into(),
+        };
+        assert_eq!(
+            client.call("options", Some(json!({}))).unwrap()["available_choices"][0],
+            "ready"
+        );
+        assert_eq!(
+            client
+                .call("execute", Some(json!({"request_id":"stable-command"})))
+                .unwrap()["task_ids"][0],
+            "one-task"
+        );
+        let ids = work.join().unwrap();
+        assert_eq!(ids[0], ids[1]);
+        assert!(!ids[0].is_null());
+        assert_eq!(ids[2], "stable-command");
+        assert_eq!(ids[2], ids[3]);
     }
 }

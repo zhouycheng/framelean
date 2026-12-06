@@ -3,7 +3,7 @@ use crate::{
     coordinator::{Preparation, PreparedTask, Service, text},
     queries, repository, storage,
 };
-use fll_contracts::{ExecutionPlan, FllCommand, Intent, MediaFacts, Selection};
+use fll_contracts::{ExecutionPlan, FllCommand, Intent, MediaFacts, PlanSet, Selection};
 use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
@@ -51,11 +51,11 @@ pub fn handle(service: Arc<Service>, mut req: Request) {
     }
     let url = req.url().to_owned();
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
-    let Some(name) = path.strip_prefix("/v5/") else {
+    let Some(name) = path.strip_prefix("/v6/") else {
         reply(
             req,
             404,
-            json!({"error":Error::new("protocol_mismatch","gateway","需要 Worker 协议 v5")}),
+            json!({"error":Error::new("protocol_mismatch","gateway","需要 Worker 协议 v6")}),
         );
         return;
     };
@@ -70,7 +70,7 @@ pub fn handle(service: Arc<Service>, mut req: Request) {
                 return Ok(service.events.snapshot());
             }
             if name == "snapshot" {
-                return service.command("snapshot", json!({}), Preparation::None);
+                return service.command(name, json!({}), Preparation::None);
             }
             let limit = parameter(query, "limit")
                 .unwrap_or("50")
@@ -85,10 +85,36 @@ pub fn handle(service: Arc<Service>, mut req: Request) {
                 .map_err(|_| Error::new("pagination", "query", "cursor 无效"))?
                 .unwrap_or(i64::MAX);
             let c = repository::read(&service.config.database)?;
+            let c = c.unchecked_transaction()?;
             if let Some(id) = name.strip_prefix("analyses/") {
                 queries::analysis(&c, id)
             } else if let Some(id) = name.strip_prefix("tasks/") {
-                queries::task(&c, id, limit, cursor)
+                let mut task = queries::task(&c, id, limit, cursor)?;
+                let snapshot = service.events.snapshot();
+                let attempt = &task["latest_attempt"];
+                let running = attempt["status"] == "running";
+                let event = if running && attempt["id"] == snapshot["active"]["id"] {
+                    &snapshot["active"]["event"]
+                } else {
+                    &Value::Null
+                };
+                let phase = event["phase"]
+                    .as_str()
+                    .or_else(|| event["state"].as_str())
+                    .unwrap_or_else(|| attempt["status"].as_str().unwrap_or("unknown"));
+                let report = attempt["validation_json"]["checks"]
+                    .as_array()
+                    .and_then(|checks| checks.iter().find(|c| c["rule"] == "encoding_report"))
+                    .map(|c| c["actual"].clone());
+                task["phase"] = json!(phase);
+                task["progress"] = json!(
+                    event["progress"]
+                        .as_f64()
+                        .filter(|p| (0.0..=1.0).contains(p))
+                );
+                task["current_error"] = task["latest_attempt"]["error_json"].clone();
+                task["encoding_report"] = json!(report);
+                Ok(task)
             } else if matches!(name, "tasks" | "analyses") {
                 queries::list(&c, name, limit, cursor)
             } else {
@@ -173,34 +199,38 @@ pub fn handle(service: Arc<Service>, mut req: Request) {
                 let mut errors = vec![];
                 for item in array(&body, "items")? {
                     let aid = text(item, "analysis_id")?;
-                    let result = (|| -> Result<PreparedTask> {
+                    let result = (|| -> Result<Vec<PreparedTask>> {
                         let a = queries::analysis(&c, aid)?;
                         let media = media(&a)?;
                         source_observation(&a, &media)?;
                         let intent = intent(item)?;
                         let selection: Selection =
                             serde_json::from_value(item["selection"].clone())?;
-                        let plan: ExecutionPlan =
+                        let set: PlanSet =
                             serde_json::from_value(service.query_fll(FllCommand::Plan {
                                 media,
                                 intent,
                                 selection,
                             })?)?;
-                        if text(item, "expected_plan_digest")? != plan.plan_digest {
+                        if text(item, "expected_plan_set_digest")? != set.plan_set_digest {
                             return Err(Error::new(
                                 "plan_stale",
                                 "planning",
                                 "处理方案已变化，请重新选择",
                             ));
                         }
-                        Ok(PreparedTask {
-                            analysis_id: aid.into(),
-                            plan,
-                            output: output.clone(),
-                        })
+                        Ok(set
+                            .plans
+                            .into_iter()
+                            .map(|plan| PreparedTask {
+                                analysis_id: aid.into(),
+                                plan,
+                                output: output.clone(),
+                            })
+                            .collect())
                     })();
                     match result {
-                        Ok(task) => tasks.push(task),
+                        Ok(plans) => tasks.extend(plans),
                         Err(e) => errors.push(json!({"analysis_id":aid,"error":e})),
                     }
                 }
@@ -212,6 +242,13 @@ pub fn handle(service: Arc<Service>, mut req: Request) {
                     )
                     .details(json!({"items":errors})));
                 }
+                if tasks.is_empty() || tasks.len() > 100 {
+                    return Err(Error::new(
+                        "batch_size",
+                        "planning",
+                        "展开后的输出需要 1–100 项",
+                    ));
+                }
                 Preparation::Tasks(tasks)
             }
             "retry" => {
@@ -222,15 +259,23 @@ pub fn handle(service: Arc<Service>, mut req: Request) {
                     serde_json::from_value(t["plan_json"].clone()).map_err(|_| {
                         Error::new("plan_required", "planning", "旧任务需要重新分析与创建方案")
                     })?;
-                let media: MediaFacts = serde_json::from_value(t["media_json"].clone())?;
+                if old.schema_version != fll_contracts::PLAN_VERSION {
+                    return Err(Error::new(
+                        "plan_required",
+                        "planning",
+                        "旧任务需要重新分析并创建方案",
+                    ));
+                }
+                let media: MediaFacts = serde_json::from_value(t["media_json"].clone())
+                    .map_err(|_| Error::new("plan_required", "planning", "历史分析需要更新"))?;
                 source_observation(t, &media)?;
-                let plan: ExecutionPlan =
+                let set: PlanSet =
                     serde_json::from_value(service.query_fll(FllCommand::Plan {
                         media,
                         intent: old.intent.clone(),
                         selection: old.selection.clone(),
                     })?)?;
-                if plan != old {
+                if !set.plans.contains(&old) {
                     return Err(Error::new(
                         "plan_stale",
                         "planning",
@@ -239,7 +284,7 @@ pub fn handle(service: Arc<Service>, mut req: Request) {
                 }
                 Preparation::Tasks(vec![PreparedTask {
                     analysis_id: text(t, "analysis_id")?.into(),
-                    plan,
+                    plan: old,
                     output: storage::directory(Path::new(text(t, "output_directory")?))?,
                 }])
             }
@@ -265,10 +310,25 @@ fn array<'a>(v: &'a Value, key: &str) -> Result<&'a Vec<Value>> {
 }
 fn intent(v: &Value) -> Result<Intent> {
     if v["intent"].is_null() {
-        Ok(Intent::default())
-    } else {
-        Ok(serde_json::from_value(v["intent"].clone())?)
+        return Ok(Intent::default());
     }
+    let intent: Intent = serde_json::from_value(v["intent"].clone())?;
+    if (intent.preservation != "preserve"
+        && !(intent.operation == "compress" && intent.preservation == "compatible"))
+        || !matches!(intent.hdr.as_deref(), None | Some("sdr" | "preserve"))
+        || !matches!(
+            intent.encoder.as_deref(),
+            None | Some("auto" | "software" | "videotoolbox")
+        )
+        || (intent.operation != "compress" && (intent.hdr.is_some() || intent.encoder.is_some()))
+    {
+        return Err(Error::new(
+            "invalid_arguments",
+            "planning",
+            "压缩的 HDR 或编码器选项无效",
+        ));
+    }
+    Ok(intent)
 }
 fn media(a: &Value) -> Result<MediaFacts> {
     if a["status"] != "succeeded" {
@@ -281,7 +341,7 @@ fn media(a: &Value) -> Result<MediaFacts> {
     serde_json::from_value(a["media_json"].clone())
         .map_err(|_| Error::new("analysis_stale", "planning", "分析格式需要更新"))
 }
-fn source_observation(a: &Value, facts: &MediaFacts) -> Result<()> {
+pub(crate) fn source_observation(a: &Value, facts: &MediaFacts) -> Result<()> {
     let m = std::fs::metadata(text(a, "input")?)?;
     let time = m
         .modified()?
@@ -318,8 +378,10 @@ fn evaluate(service: &Service, name: &str, body: &Value) -> Result<Value> {
         let aid = id
             .as_str()
             .ok_or_else(|| Error::new("analysis_id", "planning", "分析 ID 无效"))?;
+        let analysis = queries::analysis(&c, aid);
+        let input = analysis.as_ref().ok().map(|a| a["input"].clone());
         let result = (|| -> Result<Value> {
-            let facts = media(&queries::analysis(&c, aid)?)?;
+            let facts = media(&analysis?)?;
             let mut options = service.query_fll(FllCommand::Options {
                 media: facts.clone(),
                 intent: intent(body)?,
@@ -349,10 +411,10 @@ fn evaluate(service: &Service, name: &str, body: &Value) -> Result<Value> {
             }
         })();
         match result {
-            Ok(v) => items.push(json!({"analysis_id":aid,"result":v})),
+            Ok(v) => items.push(json!({"analysis_id":aid,"input":input,"result":v})),
             Err(e) => {
                 common = Some(vec![]);
-                items.push(json!({"analysis_id":aid,"error":e}));
+                items.push(json!({"analysis_id":aid,"input":input,"error":e}));
             }
         }
     }

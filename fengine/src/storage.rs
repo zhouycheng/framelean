@@ -112,13 +112,20 @@ pub fn directory(path: &Path) -> Result<String> {
     })();
     let _ = fs::remove_file(&b);
     let _ = fs::remove_file(&a);
-    test.map_err(|e| Error::new("publication_unavailable", "preflight", e))?;
+    test.map_err(|e| {
+        if e.code == "disk_space" {
+            e
+        } else {
+            Error::new("publication_unavailable", "preflight", e)
+        }
+    })?;
     if fs2::available_space(&path)? < 16 * 1024 * 1024 {
         return Err(Error::new(
             "disk_space",
             "preflight",
-            "输出位置可用空间不足 16 MiB",
-        ));
+            "输出位置可用空间不足 16 MiB，请释放空间后重试",
+        )
+        .retryable());
     }
     path.to_str()
         .map(str::to_owned)

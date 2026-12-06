@@ -6,7 +6,9 @@ use crate::{
 use fll_contracts::*;
 use rusty_ffmpeg::ffi as av;
 use std::{ffi::CStr, path::Path, ptr};
-pub const ANALYZER: &str = "libav-probe-2";
+pub const ANALYZER: &str = "media-8";
+// libav uses a zero numerator for an unspecified sample aspect ratio.
+pub(crate) const UNSPECIFIED_SAR: Rational = Rational { num: 0, den: 1 };
 unsafe fn name(p: *const std::ffi::c_char) -> Fact<String> {
     if p.is_null() {
         Fact::unknown("not reported")
@@ -52,6 +54,52 @@ unsafe fn timestamp(n: i64, time: av::AVRational) -> Fact<i64> {
         })
     }
 }
+// Native MOV times and mdta can express the same second with different precision.
+pub(crate) fn same_creation_time(value: &str, expected: &str) -> bool {
+    fn utc(s: &str) -> Option<&str> {
+        s.strip_suffix(".000000Z").or_else(|| s.strip_suffix('Z'))
+    }
+    value
+        .split(';')
+        .all(|part| part == expected || utc(part).is_some_and(|time| Some(time) == utc(expected)))
+}
+
+pub(crate) unsafe fn metadata(
+    dict: *const av::AVDictionary,
+) -> std::collections::BTreeMap<String, String> {
+    let mut result = std::collections::BTreeMap::new();
+    let mut entry = ptr::null();
+    loop {
+        entry =
+            unsafe { av::av_dict_get(dict, c"".as_ptr(), entry, av::AV_DICT_IGNORE_SUFFIX as i32) };
+        if entry.is_null() {
+            break;
+        }
+        let key = unsafe { CStr::from_ptr((*entry).key) }
+            .to_string_lossy()
+            .to_lowercase();
+        if ![
+            "encoder",
+            "major_brand",
+            "minor_version",
+            "compatible_brands",
+            "duration",
+            "vendor_id",
+            "handler_name",
+            "language",
+        ]
+        .contains(&key.as_str())
+        {
+            result.insert(
+                key,
+                unsafe { CStr::from_ptr((*entry).value) }
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+        }
+    }
+    result
+}
 pub(crate) fn inspect(input: &Input, stamp: SourceStamp) -> MediaFacts {
     unsafe {
         let context = &*input.0;
@@ -78,7 +126,7 @@ pub(crate) fn inspect(input: &Input, stamp: SourceStamp) -> MediaFacts {
                     );
                     let matrix = if side.is_null() {
                         Fact::known(Vec::new())
-                    } else if (*side).size >= 36 {
+                    } else if (*side).size == 36 && !(*side).data.is_null() {
                         Fact::known(
                             std::slice::from_raw_parts((*side).data.cast::<i32>(), 9).to_vec(),
                         )
@@ -97,11 +145,17 @@ pub(crate) fn inspect(input: &Input, stamp: SourceStamp) -> MediaFacts {
                         } else {
                             Fact::known((*descriptor).comp[0].depth)
                         },
-                        sample_aspect_ratio: rational(av::av_guess_sample_aspect_ratio(
-                            input.0,
-                            s,
-                            ptr::null_mut(),
-                        )),
+                        sample_aspect_ratio: if stream.sample_aspect_ratio.num == 0
+                            && p.sample_aspect_ratio.num == 0
+                        {
+                            Fact::known(UNSPECIFIED_SAR)
+                        } else {
+                            rational(av::av_guess_sample_aspect_ratio(
+                                input.0,
+                                s,
+                                ptr::null_mut(),
+                            ))
+                        },
                         frame_rate: rational(av::av_guess_frame_rate(input.0, s, ptr::null_mut())),
                         display_matrix: matrix,
                         rotate_tag: if rotation.is_null() {
@@ -124,9 +178,22 @@ pub(crate) fn inspect(input: &Input, stamp: SourceStamp) -> MediaFacts {
                     None
                 };
                 TrackFacts {
+                    chapter_track: context.nb_chapters > 0
+                        && p.codec_type == av::AVMEDIA_TYPE_DATA
+                        && p.codec_id == av::AV_CODEC_ID_BIN_DATA
+                        && p.codec_tag == u32::from_le_bytes(*b"text")
+                        && stream.discard == av::AVDISCARD_ALL,
                     index: index as u32,
                     kind,
-                    codec: name(av::avcodec_get_name(p.codec_id)),
+                    codec: if p.codec_type == av::AVMEDIA_TYPE_DATA
+                        && [*b"mebx", *b"mett", *b"tmcd"].contains(&p.codec_tag.to_le_bytes())
+                    {
+                        Fact::known(
+                            String::from_utf8_lossy(&p.codec_tag.to_le_bytes()).into_owned(),
+                        )
+                    } else {
+                        name(av::avcodec_get_name(p.codec_id))
+                    },
                     profile: name(av::avcodec_profile_name(p.codec_id, p.profile)),
                     time_base: rational(stream.time_base),
                     start_time_us: timestamp(stream.start_time, stream.time_base),
@@ -136,6 +203,36 @@ pub(crate) fn inspect(input: &Input, stamp: SourceStamp) -> MediaFacts {
                         Some(AudioFacts {
                             sample_rate: positive(p.sample_rate),
                             channels: positive(p.ch_layout.nb_channels),
+                            channel_layout: if p.ch_layout.order == av::AV_CHANNEL_ORDER_UNSPEC
+                                && [1, 2].contains(&p.ch_layout.nb_channels)
+                            {
+                                Fact::known(
+                                    if p.ch_layout.nb_channels == 1 {
+                                        "mono"
+                                    } else {
+                                        "stereo"
+                                    }
+                                    .into(),
+                                )
+                            } else {
+                                let mut b = [0i8; 128];
+                                if av::av_channel_layout_describe(
+                                    &p.ch_layout,
+                                    b.as_mut_ptr(),
+                                    b.len(),
+                                ) >= 0
+                                {
+                                    Fact::known(
+                                        CStr::from_ptr(b.as_ptr()).to_string_lossy().into_owned(),
+                                    )
+                                } else {
+                                    Fact::unknown("channel layout unknown")
+                                }
+                            },
+                            bits_per_sample: positive(
+                                p.bits_per_raw_sample
+                                    .max(av::av_get_bits_per_sample(p.codec_id)),
+                            ),
                         })
                     } else {
                         None
@@ -157,6 +254,13 @@ pub(crate) fn inspect(input: &Input, stamp: SourceStamp) -> MediaFacts {
                         }
                     },
                     disposition: stream.disposition,
+                    metadata: {
+                        let mut tags = metadata(stream.metadata);
+                        if p.codec_type == av::AVMEDIA_TYPE_VIDEO {
+                            tags.remove("rotate"); // Validated as display geometry.
+                        }
+                        tags
+                    },
                     side_data: (0..p.nb_coded_side_data)
                         .map(|i| {
                             let data = &*p.coded_side_data.add(i as usize);
@@ -171,7 +275,49 @@ pub(crate) fn inspect(input: &Input, stamp: SourceStamp) -> MediaFacts {
                 }
             })
             .collect::<Vec<_>>();
+        let container = CStr::from_ptr((*context.iformat).name)
+            .to_string_lossy()
+            .into_owned();
+        let image = container.split(',').any(|c| {
+            matches!(
+                c,
+                "jpeg_pipe" | "png_pipe" | "webp_pipe" | "image2" | "apng"
+            )
+        });
+        let timeline_start_us = if context.start_time != av::AV_NOPTS_VALUE {
+            context.start_time
+        } else {
+            tracks
+                .iter()
+                .filter_map(|t| t.start_time_us.get().copied())
+                .min()
+                .unwrap_or(0)
+        };
         let mut facts = MediaFacts {
+            media_kind: if image {
+                "image"
+            } else if tracks.iter().any(|t| t.kind == "video") {
+                "video"
+            } else {
+                "audio"
+            }
+            .into(),
+            timeline_start_us,
+            metadata: metadata(context.metadata),
+            image: None,
+            split_index: None,
+            chapters: (0..context.nb_chapters)
+                .map(|i| {
+                    let c = &**context.chapters.add(i as usize);
+                    Chapter {
+                        start_us: *timestamp(c.start, c.time_base).get().unwrap_or(&-1)
+                            - timeline_start_us,
+                        end_us: *timestamp(c.end, c.time_base).get().unwrap_or(&-1)
+                            - timeline_start_us,
+                        metadata: metadata(c.metadata),
+                    }
+                })
+                .collect(),
             size_budget: None,
             schema_version: FACTS_VERSION,
             analyzer_version: ANALYZER.into(),
@@ -191,7 +337,7 @@ pub(crate) fn inspect(input: &Input, stamp: SourceStamp) -> MediaFacts {
             warnings: vec![],
             facts_digest: String::new(),
         };
-        if facts.duration_us.get().is_none() {
+        if facts.media_kind != "image" && facts.duration_us.get().is_none() {
             facts.read_status = "partial".into();
             facts.warnings.push("duration_unknown".into());
         }
@@ -199,23 +345,29 @@ pub(crate) fn inspect(input: &Input, stamp: SourceStamp) -> MediaFacts {
         facts
     }
 }
-pub(crate) fn analyze(
-    path: &str,
-    cached: Option<&MediaFacts>,
-    op: &Operation,
-) -> Result<MediaFacts> {
-    analyze_profile(path, cached, false, op)
+pub(crate) fn analyze_output(path: &str, generated_vt: bool, op: &Operation) -> Result<MediaFacts> {
+    analyze(path, None, "basic", op, generated_vt)
 }
 pub(crate) fn analyze_profile(
     path: &str,
     cached: Option<&MediaFacts>,
-    budget: bool,
+    profile: &str,
     op: &Operation,
+) -> Result<MediaFacts> {
+    analyze(path, cached, profile, op, false)
+}
+fn analyze(
+    path: &str,
+    cached: Option<&MediaFacts>,
+    profile: &str,
+    op: &Operation,
+    generated_vt: bool,
 ) -> Result<MediaFacts> {
     op.check()?;
     let before = source::stamp(Path::new(path))?;
     if let Some(c) = cached
-        && (!budget || c.size_budget.is_some())
+        && (profile != "size_budget" || c.size_budget.is_some())
+        && (profile != "split" || c.split_index.is_some())
         && c.source_stamp == before
         && c.schema_version == FACTS_VERSION
         && c.analyzer_version == ANALYZER
@@ -226,11 +378,29 @@ pub(crate) fn analyze_profile(
             return Ok(c.clone());
         }
     }
+    crate::backends::image::preflight(path)
+        .map_err(|e| MediaError::new("media_unreadable", "analysis", e))?;
     let input =
         Input::open(path, op).map_err(|e| MediaError::new("media_unreadable", "analysis", e))?;
     op.check()?;
     let mut facts = inspect(&input, before.clone());
-    if budget {
+    if facts.media_kind == "video" {
+        crate::hdr::scan_metadata(path, &mut facts, op, generated_vt)?;
+    }
+    if facts.media_kind == "image" {
+        facts.image = Some(
+            crate::backends::image::inspect(path, &facts, op)
+                .map_err(|e| MediaError::new("image_invalid", "analysis", e))?,
+        );
+    }
+    if profile == "split" {
+        op.progress("scanning", None, None);
+        facts.split_index = Some(
+            crate::backends::libav::scan_split(&input, &facts, op)
+                .map_err(|e| MediaError::new("split_analysis_failed", "analysis", e))?,
+        );
+    }
+    if profile == "size_budget" {
         op.progress("scanning", None, None);
         facts.size_budget = Some(
             crate::backends::libav::scan_budget(&input, op)
@@ -239,6 +409,8 @@ pub(crate) fn analyze_profile(
         facts.facts_digest.clear();
         facts.facts_digest = digest(&facts);
     }
+    facts.facts_digest.clear();
+    facts.facts_digest = digest(&facts);
     if source::stamp(Path::new(path))? != before {
         return Err(MediaError::new(
             "source_changed",

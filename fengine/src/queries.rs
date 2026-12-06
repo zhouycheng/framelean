@@ -4,6 +4,23 @@ use serde_json::{Value, json};
 pub fn analysis(c: &Connection, id: &str) -> Result<Value> {
     db::rows(c,"SELECT a.*,s.canonical_path AS input FROM analysis a JOIN media_source s ON s.id=a.source_id WHERE a.id=?1",[id])?.pop().ok_or_else(||Error::new("not_found","query","分析不存在"))
 }
+fn pending(task: &Value, attempt: &Value) -> bool {
+    task["plan_json"].is_null() && matches!(attempt["status"].as_str(), Some("queued" | "running"))
+}
+fn warnings(task: &Value) -> Value {
+    task["plan_json"]
+        .get("metadata_warnings")
+        .cloned()
+        .unwrap_or_else(|| json!([]))
+}
+pub fn submission_metadata(c: &Connection, task_ids: &[Value]) -> Result<Vec<Value>> {
+    let mut stmt = c.prepare("SELECT s.canonical_path,t.plan_json IS NULL,json_extract(t.plan_json,'$.metadata_warnings') FROM processing_task t JOIN analysis a ON a.id=t.analysis_id JOIN media_source s ON s.id=a.source_id WHERE t.id=?1")?;
+    task_ids.iter().map(|id| {
+        let (input,pending,raw):(String,bool,Option<String>) = stmt.query_row([id.as_str()],|r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+        let warnings:Value=serde_json::from_str(raw.as_deref().unwrap_or("[]"))?;
+        Ok(json!({"input":input,"task_id":id,"metadata_pending":pending,"metadata_warnings":warnings}))
+    }).collect()
+}
 pub fn task(c: &Connection, id: &str, limit: i64, cursor: i64) -> Result<Value> {
     let task=db::rows(c,"SELECT t.*,a.source_fingerprint,a.media_json,s.canonical_path AS input FROM processing_task t JOIN analysis a ON a.id=t.analysis_id JOIN media_source s ON s.id=a.source_id WHERE t.id=?1",[id])?.pop().ok_or_else(||Error::new("not_found","query","任务不存在"))?;
     let attempts = db::rows(
@@ -29,9 +46,10 @@ pub fn task(c: &Connection, id: &str, limit: i64, cursor: i64) -> Result<Value> 
         "SELECT * FROM execution_attempt WHERE task_id=?1 ORDER BY attempt_number DESC LIMIT 1",
         [id],
     )?
-    .pop();
+    .pop()
+    .ok_or_else(|| Error::new("attempt_missing", "query", "任务缺少执行记录"))?;
     Ok(
-        json!({"task":task,"attempts":attempts,"outputs":outputs,"latest_attempt":latest,"attempt_count":total,"next_cursor":if attempts.len()==limit as usize{attempts.last().map(|e|e["queue_order"].clone())}else{None}}),
+        json!({"metadata_pending":pending(&task,&latest),"metadata_warnings":warnings(&task),"task":task,"attempts":attempts,"outputs":outputs,"latest_attempt":latest,"attempt_count":total,"next_cursor":if attempts.len()==limit as usize{attempts.last().map(|e|e["queue_order"].clone())}else{None}}),
     )
 }
 pub fn list(c: &Connection, kind: &str, limit: i64, cursor: i64) -> Result<Value> {
@@ -45,19 +63,21 @@ pub fn list(c: &Connection, kind: &str, limit: i64, cursor: i64) -> Result<Value
             json!({"items":items,"next_cursor":if items.len()==limit as usize{items.last().map(|e|e["queue_order"].clone())}else{None}}),
         );
     }
-    let tasks = db::rows(
+    let mut tasks = db::rows(
         c,
         "SELECT t.*,a.source_fingerprint,s.canonical_path AS input,MIN(e.queue_order) AS list_order FROM processing_task t JOIN analysis a ON a.id=t.analysis_id JOIN media_source s ON s.id=a.source_id JOIN execution_attempt e ON e.task_id=t.id GROUP BY t.id HAVING list_order<?1 ORDER BY list_order DESC LIMIT ?2",
         params![cursor, limit],
     )?;
     let mut attempts = vec![];
     let mut outputs = vec![];
-    for t in &tasks {
+    for t in &mut tasks {
         let es = db::rows(
             c,
             "SELECT * FROM execution_attempt WHERE task_id=?1 ORDER BY attempt_number DESC LIMIT 1",
             [t["id"].as_str().unwrap_or("")],
         )?;
+        t["metadata_warnings"] = warnings(t);
+        t["metadata_pending"] = json!(es.first().is_some_and(|e| pending(t, e)));
         for e in &es {
             outputs.extend(db::rows(
                 c,
@@ -75,7 +95,13 @@ pub fn receipt(c: &Connection, name: &str, body: &Value) -> Result<Option<Value>
     let rid = body["request_id"]
         .as_str()
         .filter(|s| !s.is_empty() && s.len() < 128)
-        .ok_or_else(|| Error::new("request_id", "request", "request_id 需要 1–127 字符"))?;
+        .ok_or_else(|| {
+            Error::new(
+                "request_id",
+                "request",
+                "request_id 需要 1–127 个 UTF-8 字节",
+            )
+        })?;
     let old: Option<(String, String)> = c
         .query_row(
             "SELECT request_json,response_json FROM request_receipts WHERE request_id=?1",

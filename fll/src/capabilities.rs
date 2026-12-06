@@ -9,11 +9,66 @@ fn probe() -> Capabilities {
     unsafe {
         let compatible = av::avcodec_version() >> 16 == av::LIBAVCODEC_VERSION_MAJOR
             && av::avformat_version() >> 16 == av::LIBAVFORMAT_VERSION_MAJOR
-            && av::avutil_version() >> 16 == av::LIBAVUTIL_VERSION_MAJOR;
+            && av::avutil_version() >> 16 == av::LIBAVUTIL_VERSION_MAJOR
+            && av::avfilter_version() >> 16 == av::LIBAVFILTER_VERSION_MAJOR;
+        let orientation = compatible
+            && [c"buffer", c"buffersink", c"transpose", c"hflip", c"vflip"]
+                .iter()
+                .all(|name| !av::avfilter_get_by_name(name.as_ptr()).is_null());
         let mut c = Capabilities {
             json_version: JSON_VERSION,
-            build: concat!(env!("CARGO_PKG_VERSION"), "-media-2").into(),
-            backend_versions: json!({"avcodec":av::avcodec_version(),"avformat":av::avformat_version(),"avutil":av::avutil_version(),"compatible":compatible,"compiled_majors":[av::LIBAVCODEC_VERSION_MAJOR,av::LIBAVFORMAT_VERSION_MAJOR,av::LIBAVUTIL_VERSION_MAJOR]}),
+            build: format!("{}-{}", env!("CARGO_PKG_VERSION"), crate::planning::PLANNER),
+            backend_versions: json!({
+                "avcodec":av::avcodec_version(), "avformat":av::avformat_version(),
+                "avutil":av::avutil_version(), "avfilter":av::avfilter_version(),
+                "orientation":orientation, "compatible":compatible,
+                "compiled_majors":[av::LIBAVCODEC_VERSION_MAJOR,av::LIBAVFORMAT_VERSION_MAJOR,
+                    av::LIBAVUTIL_VERSION_MAJOR,av::LIBAVFILTER_VERSION_MAJOR]
+            }),
+            audio_encoders: ["pcm_s16le", "pcm_s24le", "flac", "libmp3lame", "aac"]
+                .into_iter()
+                .filter(|n| {
+                    compatible
+                        && !av::avcodec_find_encoder_by_name(
+                            std::ffi::CString::new(*n).unwrap().as_ptr(),
+                        )
+                        .is_null()
+                })
+                .map(str::to_owned)
+                .collect(),
+            audio_decoders: ["pcm_s16le", "pcm_s24le", "pcm_s32le", "flac", "mp3", "aac"]
+                .into_iter()
+                .filter(|n| {
+                    compatible
+                        && !av::avcodec_find_decoder_by_name(
+                            std::ffi::CString::new(*n).unwrap().as_ptr(),
+                        )
+                        .is_null()
+                })
+                .map(str::to_owned)
+                .collect(),
+            image_encoders: ["mjpeg", "png", "libwebp"]
+                .into_iter()
+                .filter(|n| {
+                    compatible
+                        && !av::avcodec_find_encoder_by_name(
+                            std::ffi::CString::new(*n).unwrap().as_ptr(),
+                        )
+                        .is_null()
+                })
+                .map(str::to_owned)
+                .collect(),
+            image_decoders: ["mjpeg", "png", "webp"]
+                .into_iter()
+                .filter(|n| {
+                    compatible
+                        && !av::avcodec_find_decoder_by_name(
+                            std::ffi::CString::new(*n).unwrap().as_ptr(),
+                        )
+                        .is_null()
+                })
+                .map(str::to_owned)
+                .collect(),
             h264_encoder: compatible && crate::backends::libav::compression_ready(),
             video_decoders: [
                 ("h264", av::AV_CODEC_ID_H264),

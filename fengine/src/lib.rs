@@ -19,6 +19,10 @@ impl Error {
     pub fn new(code: &str, stage: &str, message: impl ToString) -> Self {
         Self(MediaError::new(code, stage, message))
     }
+    pub(crate) fn retryable(mut self) -> Self {
+        self.0.retryable = true;
+        self
+    }
     pub fn details(mut self, value: serde_json::Value) -> Self {
         self.0.details = value;
         self
@@ -43,6 +47,14 @@ impl From<MediaError> for Error {
 }
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
+        if e.kind() == std::io::ErrorKind::StorageFull {
+            return Self::new(
+                "disk_space",
+                "storage",
+                "写入时磁盘空间不足，请释放空间后重试",
+            )
+            .retryable();
+        }
         Self::new("io_error", "storage", e)
     }
 }
@@ -98,4 +110,68 @@ pub fn engine_entry() -> Result<()> {
             "usage: framelean-engine [worker|host|probe] [FLL path]",
         )),
     }
+}
+
+fn diagnostic_messages(result: &serde_json::Value) -> impl Iterator<Item = &str> {
+    result["diagnostics"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|diagnostic| diagnostic["message"].as_str())
+}
+
+pub fn select_option(
+    options: &serde_json::Value,
+    preset: Option<&str>,
+    format: Option<&str>,
+) -> Result<serde_json::Value> {
+    let choices = options["available_choices"]
+        .as_array()
+        .ok_or_else(|| Error::new("response_invalid", "cli", "缺少可用选项"))?;
+    let preset = preset.map(|requested| {
+        options["presets"]
+            .as_array()
+            .and_then(|presets| {
+                presets.iter().find(|p| {
+                    p["id"] == requested
+                        || p["aliases"]
+                            .as_array()
+                            .is_some_and(|a| a.iter().any(|v| v == requested))
+                })
+            })
+            .and_then(|p| p["id"].as_str())
+            .unwrap_or(requested)
+    });
+    choices
+        .iter()
+        .find(|c| {
+            preset.is_none_or(|p| c["preset"].as_str() == Some(p))
+                && format.is_none_or(|f| c["container"] == f)
+        })
+        .cloned()
+        .ok_or_else(|| {
+            let items = options["items"].as_array().into_iter().flatten();
+            let reasons = items.flat_map(|item| {
+                item["error"]["message"]
+                    .as_str()
+                    .into_iter()
+                    .chain(diagnostic_messages(&item["result"]))
+            });
+            let mut messages = Vec::new();
+            for message in reasons.chain(diagnostic_messages(options)) {
+                if !messages.contains(&message) {
+                    messages.push(message);
+                }
+            }
+            Error::new(
+                "no_viable_plan",
+                "planning",
+                if messages.is_empty() {
+                    "所选素材没有共同可执行方案".to_owned()
+                } else {
+                    messages.join("。")
+                },
+            )
+            .details(options.clone())
+        })
 }

@@ -15,9 +15,9 @@ Future<void> until(bool Function() predicate) async {
 void main() {
   final sample = Platform.environment['FRAMELEAN_TEST_SAMPLE'];
   test(
-    'v5 real execution and model reconnect',
+    'v6 real execution and model reconnect',
     () async {
-      final output = await Directory.systemTemp.createTemp('framelean-v5-ui-');
+      final output = await Directory.systemTemp.createTemp('framelean-v6-ui-');
       var model = ProcessingModel(EngineGateway())..start();
       try {
         await until(

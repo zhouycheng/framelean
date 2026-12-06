@@ -4,10 +4,10 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 pub const ABI_VERSION: u32 = 1;
-pub const JSON_VERSION: u32 = 4;
-pub const HTTP_VERSION: u32 = 5;
-pub const FACTS_VERSION: u32 = 3;
-pub const PLAN_VERSION: u32 = 3;
+pub const JSON_VERSION: u32 = 5;
+pub const HTTP_VERSION: u32 = 6;
+pub const FACTS_VERSION: u32 = 4;
+pub const PLAN_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -83,9 +83,12 @@ pub struct VideoFacts {
 pub struct AudioFacts {
     pub sample_rate: Fact<i32>,
     pub channels: Fact<i32>,
+    pub channel_layout: Fact<String>,
+    pub bits_per_sample: Fact<i32>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TrackFacts {
+    pub chapter_track: bool,
     pub index: u32,
     pub kind: String,
     pub codec: Fact<String>,
@@ -98,6 +101,25 @@ pub struct TrackFacts {
     pub language: Option<String>,
     pub disposition: i32,
     pub side_data: Vec<String>,
+    pub metadata: std::collections::BTreeMap<String, String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ImageFacts {
+    pub alpha: bool,
+    pub animated: bool,
+    pub exif_sha256: Option<String>,
+    pub icc_sha256: Option<String>,
+    pub unsupported_metadata: Vec<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Chapter {
+    pub start_us: i64,
+    pub end_us: i64,
+    pub metadata: std::collections::BTreeMap<String, String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SplitIndex {
+    pub keyframes_us: Vec<i64>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SizeBudget {
@@ -107,6 +129,12 @@ pub struct SizeBudget {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MediaFacts {
+    pub media_kind: String,
+    pub timeline_start_us: i64,
+    pub metadata: std::collections::BTreeMap<String, String>,
+    pub image: Option<ImageFacts>,
+    pub chapters: Vec<Chapter>,
+    pub split_index: Option<SplitIndex>,
     pub size_budget: Option<SizeBudget>,
     pub schema_version: u32,
     pub analyzer_version: String,
@@ -128,6 +156,10 @@ pub struct Capabilities {
     pub video_decoders: Vec<String>,
     pub output_containers: Vec<String>,
     pub h264_encoder: bool,
+    pub audio_encoders: Vec<String>,
+    pub audio_decoders: Vec<String>,
+    pub image_encoders: Vec<String>,
+    pub image_decoders: Vec<String>,
     pub capability_digest: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -139,6 +171,12 @@ pub struct Selection {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Intent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hdr: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoder: Option<String>,
+    #[serde(default)]
+    pub split: Option<SplitRule>,
     #[serde(default)]
     pub target_bytes: Option<u64>,
     #[serde(default)]
@@ -149,6 +187,9 @@ pub struct Intent {
 impl Default for Intent {
     fn default() -> Self {
         Self {
+            hdr: None,
+            encoder: None,
+            split: None,
             target_bytes: None,
             max_height: None,
             operation: "compress".into(),
@@ -157,13 +198,59 @@ impl Default for Intent {
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TimeRange {
+    pub start_us: i64,
+    pub end_us: i64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "rule", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SplitRule {
+    Duration {
+        duration_us: i64,
+        mode: String,
+    },
+    Ranges {
+        ranges: Vec<TimeRange>,
+        mode: String,
+    },
+    Chapters {
+        mode: String,
+    },
+}
+impl SplitRule {
+    pub fn mode(&self) -> &str {
+        match self {
+            Self::Duration { mode, .. } | Self::Ranges { mode, .. } | Self::Chapters { mode } => {
+                mode
+            }
+        }
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Segment {
+    pub index: u32,
+    pub requested: TimeRange,
+    pub actual: TimeRange,
+    pub title: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Diagnostic {
     pub code: String,
     pub message: String,
     pub required_facts: Vec<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MetadataWarning {
+    pub code: String,
+    pub track_index: u32,
+    pub item: String,
+    pub message: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Choices {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub metadata_warnings: Vec<MetadataWarning>,
     pub context_digest: String,
     pub available_choices: Vec<Selection>,
     pub default_selection: Option<Selection>,
@@ -207,10 +294,30 @@ pub enum RateControl {
     },
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AudioEncodingParameters {
+    pub encoder: String,
+    pub codec: String,
+    pub sample_rate: i32,
+    pub channels: i32,
+    pub bits_per_sample: i32,
+    pub bitrate: i64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProcessingParameters {
     Remux {},
-    Transcode { video: EncodingParameters },
+    Transcode {
+        video: EncodingParameters,
+        audio: Option<AudioEncodingParameters>,
+    },
+    Audio {
+        audio: AudioEncodingParameters,
+    },
+    Image {
+        encoder: String,
+        quality: u32,
+        lossless: bool,
+    },
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OutputSpec {
@@ -232,6 +339,9 @@ pub struct ResourceHint {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ExecutionPlan {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub metadata_warnings: Vec<MetadataWarning>,
+    pub segment: Option<Segment>,
     pub schema_version: u32,
     pub planner_version: String,
     pub rules_version: String,
@@ -248,6 +358,13 @@ pub struct ExecutionPlan {
     pub validation: ValidationRules,
     pub resource_hint: ResourceHint,
     pub plan_digest: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PlanSet {
+    pub intent: Intent,
+    pub selection: Selection,
+    pub plans: Vec<ExecutionPlan>,
+    pub plan_set_digest: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResourceGrant {
@@ -324,7 +441,7 @@ pub enum FllCommand {
         #[serde(default)]
         cached: Option<MediaFacts>,
         #[serde(default)]
-        size_budget: bool,
+        profile: String,
     },
     Options {
         media: MediaFacts,
@@ -342,7 +459,7 @@ pub enum FllCommand {
         temp: String,
         workspace: String,
         media: MediaFacts,
-        plan: ExecutionPlan,
+        plan: Box<ExecutionPlan>,
         grant: ResourceGrant,
     },
 }
@@ -399,6 +516,20 @@ mod tests {
         let a: Value = serde_json::from_str(r#"{"b":2,"a":{"d":4,"c":3}}"#).unwrap();
         let b: Value = serde_json::from_str(r#"{"a":{"c":3,"d":4},"b":2}"#).unwrap();
         assert_eq!(digest(&a), digest(&b));
+    }
+    #[test]
+    fn legacy_compression_intent_keeps_its_digest() {
+        let legacy = serde_json::json!({"operation":"compress","preservation":"preserve",
+            "split":null,"max_height":null,"target_bytes":null});
+        let mut intent: Intent = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(digest(&intent), digest(&legacy));
+        intent.hdr = Some("preserve".into());
+        intent.encoder = Some("software".into());
+        assert_ne!(digest(&intent), digest(&legacy));
+        assert_eq!(
+            serde_json::from_value::<Intent>(serde_json::to_value(&intent).unwrap()).unwrap(),
+            intent
+        );
     }
     #[test]
     fn unknown_operation_fields_are_rejected() {

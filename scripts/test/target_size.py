@@ -2,7 +2,7 @@
 """Target-size/resize contract and real media acceptance with isolated Worker state."""
 import argparse, json, os, signal, sqlite3, tempfile, time, subprocess, sys
 from pathlib import Path
-from v5_integration import Worker, ffmpeg, frame_timestamps, wait
+from v6_integration import Worker, ffmpeg, frame_timestamps, wait
 
 def main():
  p=argparse.ArgumentParser()
@@ -54,7 +54,8 @@ def main():
    passed('basic analysis gets immutable budget analysis; small source is never enlarged')
    count=len(w.call('tasks')['items'])
    for args in [('--target-size','1B'),('--target-size','1MB','--preset','quality'),('--max-height','481'),('--target-size','0MB')]:
-    w.cli('compress',sample,*args,'--output',w.out,expected=2)
+    failure=w.cli('compress',sample,*args,'--output',w.out,expected=2)
+    if args==('--target-size','1B'):assert '目标大小过小' in failure['error']['message']
    assert len(w.call('tasks')['items'])==count
    passed('insufficient audio/container budget, conflicting flags, invalid height and zero rejected before enqueue')
    heavy=root/'metadata.mkv';ffmpeg('-i',silent,'-c','copy','-metadata','title='+'a'*100000,heavy)
@@ -114,7 +115,7 @@ import ctypes,json,sys,time
 lib=ctypes.CDLL(sys.argv[1]);lib.fll_start.argtypes=[ctypes.c_char_p];lib.fll_start.restype=ctypes.c_void_p
 lib.fll_poll.argtypes=[ctypes.c_void_p];lib.fll_poll.restype=ctypes.c_void_p
 lib.fll_free.argtypes=[ctypes.c_void_p];lib.fll_cancel.argtypes=[ctypes.c_void_p];lib.fll_release.argtypes=[ctypes.c_void_p]
-h=lib.fll_start(json.dumps({'schema_version':4,'operation_id':'scan-cancel','operation':{'kind':'analyze','input':sys.argv[2],'size_budget':True}}).encode())
+h=lib.fll_start(json.dumps({'schema_version':5,'operation_id':'scan-cancel','operation':{'kind':'analyze','input':sys.argv[2],'profile':'size_budget'}}).encode())
 seen=False;deadline=time.monotonic()+20
 try:
  while time.monotonic()<deadline:
