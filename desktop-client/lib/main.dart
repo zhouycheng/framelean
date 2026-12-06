@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'android_compression_page.dart';
 import 'engine_gateway.dart';
+import 'export_dialog.dart';
 import 'processing_model.dart';
 
 void main() => runApp(const FrameLeanApp());
@@ -36,6 +37,18 @@ class _Page extends State<ProcessingPage> {
   final model = ProcessingModel(EngineGateway());
   final selected = <String>{};
   String? selectedPreset;
+  String operation = 'compress';
+  String splitProfile = 'split';
+  bool get advising => operation == 'split' && splitProfile != 'split';
+  bool bySize = false;
+  String targetMb = '5';
+  int? maxHeight;
+  bool get targetMode => operation == 'compress' && bySize;
+  String get profile => operation == 'split'
+      ? splitProfile
+      : targetMode
+      ? 'size_budget'
+      : 'basic';
   static const channel = MethodChannel('framelean/lifecycle');
   static const labels = {
     'queued': '等待处理',
@@ -63,6 +76,24 @@ class _Page extends State<ProcessingPage> {
     channel.setMethodCallHandler(null);
     model.dispose();
     super.dispose();
+  }
+
+  Future<void> openOutput(String path, {bool reveal = false}) async {
+    try {
+      if (!await File(path).exists()) throw StateError('找不到输出文件');
+      final result = await Process.run(
+        Platform.isMacOS ? 'open' : 'explorer.exe',
+        [if (reveal) Platform.isMacOS ? '-R' : '/select,', path],
+      );
+      if (Platform.isMacOS && result.exitCode != 0) {
+        throw StateError('无法打开输出文件');
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$error')));
+      }
+    }
   }
 
   Future<void> quit() async {
@@ -98,6 +129,14 @@ class _Page extends State<ProcessingPage> {
   String mediaDescription(dynamic m) {
     if (m is! Map) return '';
     final tracks = (m['tracks'] as List? ?? []).cast<Map>();
+    if (m['media_kind'] == 'audio') {
+      final a = tracks.firstOrNull?['audio'];
+      return '${tracks.firstOrNull?['codec']?['value'] ?? '?'} · ${a?['sample_rate']?['value'] ?? '?'} Hz · ${a?['channel_layout']?['value'] ?? '声道未知'}';
+    }
+    if (m['media_kind'] == 'image') {
+      final v = tracks.firstOrNull?['video'];
+      return '${v?['width']?['value'] ?? '?'} × ${v?['height']?['value'] ?? '?'} · ${tracks.firstOrNull?['codec']?['value'] ?? '?'} · ${m['image']?['alpha'] == true ? '含透明像素' : '不透明'}';
+    }
     final videos = tracks.where((t) => t['kind'] == 'video').toList();
     final audio = tracks.where((t) => t['kind'] == 'audio').toList();
     final v = videos.isEmpty ? null : videos.first['video'];
@@ -107,7 +146,7 @@ class _Page extends State<ProcessingPage> {
 
   Future<void> history(String id) async {
     try {
-      final detail = await model.gateway.call('tasks/$id');
+      final detail = await model.gateway.call('task', {'task_id': id});
       if (!mounted) return;
       await showDialog<void>(
         context: context,
@@ -119,9 +158,11 @@ class _Page extends State<ProcessingPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (ProcessingModel.metadataNotice(detail).isNotEmpty)
+                    SelectableText(ProcessingModel.metadataNotice(detail)),
                   for (final e in detail['attempts'] as List)
                     SelectableText(
-                      '第 ${e['attempt_number']} 次 · ${labels[e['status']] ?? e['status']}\n${e['error_json']?['message'] ?? ''}',
+                      '第 ${e['attempt_number']} 次 · ${labels[e['status']] ?? e['status']}\n${e['error_json']?['message'] ?? ProcessingModel.encodingNotice(e)}',
                     ),
                   if (detail['next_cursor'] != null)
                     const Text('此处显示最近 50 次；完整历史可通过 CLI 分页查询。'),
@@ -145,6 +186,62 @@ class _Page extends State<ProcessingPage> {
     }
   }
 
+  Widget adviceRow(Map<String, dynamic> row) {
+    final id = row['id'] as String;
+    final advice = row['media_json']?['advice'];
+    final ranges = advice?['ranges'] as List? ?? [];
+    final preset = switch (advice?['preset']) {
+      'small' => '体积优先',
+      'balanced' => '均衡',
+      'quality' => '画质优先',
+      final value => value,
+    };
+    final pending = ['queued', 'running'].contains(row['status']);
+    final enabled = model.connected && !model.submitting;
+    final apply = model.canApplyAdvice(id) && ranges.isNotEmpty;
+    return ListTile(
+      title: Text(row['input']),
+      subtitle: Text(
+        [
+          labels[row['status']] ?? row['status'],
+          if (row['error_json'] != null) row['error_json']['message'],
+          if (advice != null) ...[
+            '建议预设 $preset · ${ranges.length} 段',
+            for (final r in ranges)
+              '${r['start_us'] / 1000000}–${r['end_us'] / 1000000} 秒',
+            if (advice['model'] != null)
+              '本机识别 ${advice['model']['name']} · ${advice['model']['inferences']} 次',
+          ],
+        ].join('\n'),
+      ),
+      trailing: TextButton(
+        onPressed: !enabled
+            ? null
+            : () async {
+                if (pending) {
+                  await model.command('cancel', {'analysis_id': id});
+                } else if (apply) {
+                  final directory = model.outputDirectory.isEmpty
+                      ? await getDirectoryPath()
+                      : model.outputDirectory;
+                  if (!mounted || directory == null) return;
+                  model.setOutput(directory);
+                  await model.applyAdvice(id);
+                } else {
+                  await model.analyze([row['input']], profile: profile);
+                }
+              },
+        child: Text(
+          pending
+              ? '取消分析'
+              : apply
+              ? '按建议执行分段'
+              : '重新分析',
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: model,
@@ -154,7 +251,10 @@ class _Page extends State<ProcessingPage> {
           .where(
             (a) =>
                 a['status'] == 'succeeded' &&
-                model.canProcess(a['id'] as String),
+                (operation != 'compress' ||
+                    model.canProcess(a['id'] as String)) &&
+                (profile == 'basic' || a['analysis_profile'] == profile) &&
+                (!targetMode || a['media_json']?['media_kind'] == 'video'),
           )
           .map((a) => a['id'] as String)
           .toSet();
@@ -163,7 +263,7 @@ class _Page extends State<ProcessingPage> {
       if (!presets.any((p) => p['id'] == selectedPreset)) selectedPreset = null;
       return Scaffold(
         appBar: AppBar(
-          title: const Text('FrameLean · 批量压缩'),
+          title: const Text('FrameLean · 媒体处理'),
           actions: [TextButton(onPressed: quit, child: const Text('退出软件'))],
         ),
         body: ListView(
@@ -174,7 +274,123 @@ class _Page extends State<ProcessingPage> {
                   ? '后台已连接 · ${model.paused ? '队列已暂停' : '队列运行中'}'
                   : '正在连接后台',
             ),
-            const Text('先分析媒体，再选择可用的压缩方案。关闭窗口后后台继续；重启后可恢复等待队列。'),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'compress', label: Text('压缩')),
+                ButtonSegment(value: 'convert', label: Text('格式转换')),
+                ButtonSegment(value: 'split', label: Text('视频分段')),
+              ],
+              selected: {operation},
+              onSelectionChanged: (v) => setState(() {
+                operation = v.single;
+                selected.clear();
+                selectedPreset = null;
+              }),
+            ),
+            if (operation == 'split') ...[
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'split', label: Text('手动设置')),
+                  ButtonSegment(value: 'advice', label: Text('传统分析')),
+                  ButtonSegment(value: 'advice_ai', label: Text('本机 AI 分析')),
+                ],
+                selected: {splitProfile},
+                onSelectionChanged: model.submitting
+                    ? null
+                    : (v) => setState(() {
+                        splitProfile = v.single;
+                        selected.clear();
+                      }),
+              ),
+              if (advising)
+                const Text('每次分析一个视频。点击“按建议执行分段”后，才会按建议区间和预设生成 MP4。'),
+            ],
+            if (operation == 'compress')
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('按画质')),
+                  ButtonSegment(value: true, label: Text('按目标大小')),
+                ],
+                selected: {bySize},
+                onSelectionChanged: model.submitting
+                    ? null
+                    : (v) => setState(() {
+                        bySize = v.single;
+                        selected.clear();
+                      }),
+              ),
+            if (operation == 'compress') ...[
+              Wrap(
+                spacing: 16,
+                children: [
+                  DropdownButton<HdrMode>(
+                    value: model.hdr,
+                    items: [
+                      for (final mode in HdrMode.values)
+                        DropdownMenuItem(
+                          value: mode,
+                          child: Text('HDR · ${mode.label}'),
+                        ),
+                    ],
+                    onChanged: model.submitting
+                        ? null
+                        : (v) => model.selectVideo(hdr: v),
+                  ),
+                  DropdownButton<VideoEncoder>(
+                    value: model.encoder,
+                    items: [
+                      for (final mode in VideoEncoder.values)
+                        DropdownMenuItem(value: mode, child: Text(mode.label)),
+                    ],
+                    onChanged: model.submitting
+                        ? null
+                        : (v) => model.selectVideo(encoder: v),
+                  ),
+                ],
+              ),
+              if (model.hdr != HdrMode.defaults ||
+                  model.encoder != VideoEncoder.software)
+                const Text('自定义 HDR 和硬件编码仅适用于视频。混合处理图片或音频时，请恢复默认 HDR 和软件编码。'),
+              if (model.hdr == HdrMode.sdr)
+                const Text('HDR 视频将转换为 SDR，成品的亮度和色彩范围会改变。'),
+              SegmentedButton<MetadataPolicy>(
+                segments: [
+                  for (final policy in MetadataPolicy.values)
+                    ButtonSegment(value: policy, label: Text(policy.label)),
+                ],
+                selected: {model.policy},
+                onSelectionChanged: model.submitting
+                    ? null
+                    : (values) => model.selectPolicy(values.single),
+              ),
+              Text(
+                model.policy == MetadataPolicy.strict
+                    ? '无法完整保留元数据的文件会停止处理。'
+                    : '部分辅助轨道和动态 HDR 元数据可能丢失。添加媒体后可在分析列表查看每个文件的影响。',
+              ),
+            ],
+            if (targetMode) ...[
+              TextFormField(
+                initialValue: targetMb,
+                decoration: const InputDecoration(
+                  labelText: '每个视频的大小上限（MB）',
+                  helperText: '1 MB = 1,000,000 字节',
+                ),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                onChanged: (v) => targetMb = v,
+              ),
+              DropdownButton<int>(
+                value: maxHeight ?? 0,
+                items: [
+                  const DropdownMenuItem(value: 0, child: Text('保留原分辨率')),
+                  for (final h in [480, 720, 1080])
+                    DropdownMenuItem(value: h, child: Text('最大高度 ${h}p')),
+                ],
+                onChanged: (v) => setState(() => maxHeight = v == 0 ? null : v),
+              ),
+            ],
             if (model.error != null)
               SelectableText(
                 model.error!,
@@ -187,13 +403,44 @@ class _Page extends State<ProcessingPage> {
                   onPressed: !model.connected || model.submitting
                       ? null
                       : () async {
+                          if (advising) {
+                            final requested = profile;
+                            final file = await openFile();
+                            if (file != null && mounted) {
+                              await model.analyze([
+                                file.path,
+                              ], profile: requested);
+                            }
+                            return;
+                          }
                           final files = await openFiles();
                           await model.analyze(
                             files.map((f) => f.path).toList(),
+                            profile: profile,
                           );
                         },
-                  child: const Text('添加视频'),
+                  child: Text(advising ? '选择视频并获取建议' : '添加媒体'),
                 ),
+                if (operation == 'compress' && selected.isEmpty)
+                  OutlinedButton(
+                    onPressed: !model.connected || model.submitting
+                        ? null
+                        : () async {
+                            final files = await openFiles();
+                            if (!mounted || files.isEmpty) return;
+                            if (model.outputDirectory.isEmpty) {
+                              model.setOutput(
+                                File(files.first.path).parent.path,
+                              );
+                            }
+                            await model.compressPaths(
+                              files.map((file) => file.path).toList(),
+                              targetMb: targetMode ? targetMb : null,
+                              maxHeight: targetMode ? maxHeight : null,
+                            );
+                          },
+                    child: const Text('选择文件并压缩'),
+                  ),
                 OutlinedButton(
                   onPressed: !model.connected || model.submitting
                       ? null
@@ -217,8 +464,37 @@ class _Page extends State<ProcessingPage> {
             ),
             const SizedBox(height: 16),
             Text('分析列表', style: Theme.of(context).textTheme.titleLarge),
-            for (final a in model.rows('analyses'))
-              if (a['status'] == 'succeeded' &&
+            for (final a
+                in model
+                    .rows('analyses')
+                    .where(
+                      (a) => !advising || a['analysis_profile'] == profile,
+                    ))
+              if (advising)
+                adviceRow(a)
+              else if ((operation == 'split' || targetMode) &&
+                  a['status'] == 'succeeded' &&
+                  a['media_json']?['media_kind'] != 'video')
+                ListTile(
+                  title: Text(a['input']),
+                  subtitle: Text(targetMode ? '目标大小压缩适用于视频文件' : '分段适用于视频文件'),
+                )
+              else if (profile != 'basic' &&
+                  a['status'] == 'succeeded' &&
+                  a['analysis_profile'] != profile)
+                ListTile(
+                  title: Text(a['input']),
+                  trailing: TextButton(
+                    onPressed: model.submitting || !model.connected
+                        ? null
+                        : () => model.analyze([
+                            a['input'] as String,
+                          ], profile: profile),
+                    child: Text(targetMode ? '分析体积预算' : '分析分段边界'),
+                  ),
+                )
+              else if (operation == 'compress' &&
+                  a['status'] == 'succeeded' &&
                   !model.canProcess(a['id'] as String))
                 ListTile(
                   title: Text('${a['input']}'),
@@ -240,14 +516,21 @@ class _Page extends State<ProcessingPage> {
                         }),
                   title: Text('${a['input']}'),
                   subtitle: Text(
-                    '${labels[a['status']] ?? a['status']}\n${mediaDescription(a['media_json'])} ${a['error_json']?['message'] ?? ''}',
+                    [
+                      '${labels[a['status']] ?? a['status']}',
+                      '${mediaDescription(a['media_json'])} ${a['error_json']?['message'] ?? ''}'
+                          .trim(),
+                      if (operation == 'compress')
+                        ProcessingModel.metadataNotice(model.choices[a['id']]),
+                    ].where((line) => line.isNotEmpty).join('\n'),
                   ),
                   secondary:
                       a['status'] == 'interrupted' || a['status'] == 'failed'
                       ? IconButton(
                           tooltip: '重新分析',
-                          onPressed: () =>
-                              model.analyze([a['input'] as String]),
+                          onPressed: () => model.analyze([
+                            a['input'] as String,
+                          ], profile: profile),
                           icon: const Icon(Icons.refresh),
                         )
                       : null,
@@ -257,7 +540,7 @@ class _Page extends State<ProcessingPage> {
                 onPressed: () => model.loadMore('analyses'),
                 child: const Text('更多媒体'),
               ),
-            if (selected.isNotEmpty)
+            if (operation == 'compress' && !targetMode && presets.isNotEmpty)
               Row(
                 children: [
                   const Text('压缩预设：'),
@@ -278,22 +561,62 @@ class _Page extends State<ProcessingPage> {
                   ),
                 ],
               ),
-            if (selected.isNotEmpty)
+            if (operation == 'compress' && selected.isNotEmpty)
               FilledButton(
-                onPressed: presets.isEmpty || model.submitting
+                onPressed: !model.connected || model.submitting
                     ? null
                     : () async {
+                        if (model.outputDirectory.isEmpty) {
+                          final directory = await getDirectoryPath();
+                          if (directory == null || !mounted) return;
+                          model.setOutput(directory);
+                        }
                         await model.enqueue(
                           selected.toList(),
-                          preset: selectedPreset,
+                          preset: targetMode ? null : selectedPreset,
+                          targetMb: targetMode ? targetMb : null,
+                          maxHeight: targetMode ? maxHeight : null,
                         );
-                        if (model.error == null && mounted) {
+                        if (model.submittedTaskIds.isNotEmpty && mounted) {
                           setState(selected.clear);
                         }
                       },
                 child: Text('将选中 ${selected.length} 项加入压缩队列'),
               ),
-            const Text('保持原尺寸和帧率。预设表示画质与体积取舍，输出可能大于原文件。'),
+            if (operation != 'compress' && !advising && selected.isNotEmpty)
+              FilledButton(
+                onPressed: !model.connected || model.submitting
+                    ? null
+                    : () async {
+                        final sources = {
+                          for (final a in model.rows('analyses'))
+                            if (selected.contains(a['id']))
+                              a['id'] as String: a['input'] as String,
+                        };
+                        final directory = model.outputDirectory.isEmpty
+                            ? await getDirectoryPath()
+                            : model.outputDirectory;
+                        if (directory == null || !context.mounted) return;
+                        model.setOutput(directory);
+                        final submitted = await showDialog<bool>(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (_) => ExportDialog(
+                            model: model,
+                            sources: sources,
+                            operation: operation,
+                            directory: directory,
+                          ),
+                        );
+                        if (submitted == true && mounted) {
+                          setState(selected.clear);
+                          await model.refresh();
+                        }
+                      },
+                child: Text(operation == 'convert' ? '选择输出格式' : '设置分段规则'),
+              ),
+            if (operation == 'compress' && !targetMode)
+              const Text('预设表示画质与体积取舍，具体参数由媒体类型决定。输出可能大于原文件。'),
             const SizedBox(height: 24),
             Text('任务与执行历史', style: Theme.of(context).textTheme.titleLarge),
             for (final t in model.rows('tasks')) ...[
@@ -301,9 +624,30 @@ class _Page extends State<ProcessingPage> {
                 '${t['input']}',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
+              if (t['intent_json']?['operation'] == 'compress' &&
+                  t['intent_json']?['preservation'] != null)
+                Text(
+                  t['intent_json']['preservation'] == 'compatible'
+                      ? MetadataPolicy.compatible.label
+                      : MetadataPolicy.strict.label,
+                ),
+              if (ProcessingModel.metadataNotice(t).isNotEmpty)
+                SelectableText(ProcessingModel.metadataNotice(t)),
               Text(
-                '操作：${t['intent_json']?['operation'] ?? 'compress'} · 方案：${t['plan_json']?['parameters']?['mode'] ?? '历史方案'} · 输出：${t['plan_json']?['output']?['container'] ?? 'mp4'} · 目标字节：${t['intent_json']?['target_bytes'] ?? '按画质'} · 尺寸：${t['plan_json']?['parameters']?['video']?['width'] ?? '原宽'}×${t['plan_json']?['parameters']?['video']?['height'] ?? '原高'}',
+                '操作：${t['intent_json']?['operation'] ?? 'compress'} · 方案：${t['plan_json']?['parameters']?['mode'] ?? '待确定'} · 输出：${t['plan_json']?['output']?['container'] ?? '待确定'} · 目标字节：${t['intent_json']?['target_bytes'] ?? '按画质'}${t['plan_json']?['segment'] == null ? '' : ' · 分段 ${t['plan_json']['segment']['index']}：${t['plan_json']['segment']['actual']['start_us'] / 1000000}–${t['plan_json']['segment']['actual']['end_us'] / 1000000} 秒'}',
               ),
+              if (t['plan_json']?['parameters']?['audio'] case final Map audio)
+                Text(
+                  '音频：${audio['codec']} · ${audio['sample_rate']} Hz · ${audio['channels']} 声道 · ${audio['bitrate'] == 0 ? '无损编码' : '${audio['bitrate'] / 1000} kbps'}',
+                ),
+              if (t['plan_json']?['parameters']?['mode'] == 'image')
+                Text(
+                  '图片：${t['plan_json']['parameters']['lossless'] == true ? '无损像素' : '有损编码'}',
+                ),
+              if (t['plan_json']?['segment'] case final Map segment)
+                Text(
+                  '请求区间：${segment['requested']['start_us'] / 1000000}–${segment['requested']['end_us'] / 1000000} 秒${segment['title'] == null ? '' : ' · 章节：${segment['title']}'}',
+                ),
               for (final e
                   in model
                       .rows('attempts')
@@ -328,8 +672,23 @@ class _Page extends State<ProcessingPage> {
                                         as num?)
                                     ?.toDouble(),
                           ),
+                        if (e['status'] == 'queued')
+                          if (model.snapshot['queue']?['next_attempt_id'] ==
+                              e['id'])
+                            const Text('下一项执行')
+                          else
+                            TextButton(
+                              onPressed: model.connected && !model.submitting
+                                  ? () => model.command('queue/top', {
+                                      'task_id': t['id'],
+                                    })
+                                  : null,
+                              child: const Text('置顶'),
+                            ),
                         if (e['error_json'] != null)
                           Text('${e['error_json']?['message'] ?? ''}'),
+                        if (ProcessingModel.encodingNotice(e).isNotEmpty)
+                          SelectableText(ProcessingModel.encodingNotice(e)),
                         if ([
                               'queued',
                               'running',
@@ -337,16 +696,20 @@ class _Page extends State<ProcessingPage> {
                             ].contains(e['status']) &&
                             e['cancel_requested_at'] == null)
                           TextButton(
-                            onPressed: () => model.command('cancel', {
-                              'attempt_id': e['id'],
-                            }),
+                            onPressed: !model.connected || model.submitting
+                                ? null
+                                : () => model.command('cancel', {
+                                    'attempt_id': e['id'],
+                                  }),
                             child: const Text('取消'),
                           ),
                         if (e['status'] == 'reconciling')
                           TextButton(
-                            onPressed: () => model.command('reconcile', {
-                              'attempt_id': e['id'],
-                            }),
+                            onPressed: !model.connected || model.submitting
+                                ? null
+                                : () => model.command('reconcile', {
+                                    'task_id': t['id'],
+                                  }),
                             child: const Text('重新核对结果'),
                           ),
                         for (final o
@@ -357,35 +720,24 @@ class _Page extends State<ProcessingPage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               SelectableText(
-                                '${o['status'] == 'succeeded' ? '结果' : '发布记录'}：${o['final_path']}\n输出 ${o['size_bytes']} 字节；源文件 ${t['source_fingerprint']?['size']} 字节',
+                                '结果：${o['final_path']}\n原始 ${t['source_fingerprint']?['size']} 字节 · 实际 ${o['size_bytes']} 字节${t['intent_json']?['target_bytes'] == null ? '' : ' · 上限 ${t['intent_json']['target_bytes']} 字节'}',
                               ),
-                              if (o['status'] == 'succeeded')
-                                TextButton(
-                                  onPressed: () async {
-                                    try {
-                                      final path = o['final_path'] as String;
-                                      final result = await Process.run(
-                                        Platform.isMacOS
-                                            ? 'open'
-                                            : 'explorer.exe',
-                                        Platform.isMacOS
-                                            ? ['-R', path]
-                                            : ['/select,', path],
-                                      );
-                                      if (result.exitCode != 0) {
-                                        throw StateError('无法打开结果位置');
-                                      }
-                                    } catch (error) {
-                                      if (context.mounted) {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                              SnackBar(content: Text('$error')),
-                                            );
-                                      }
-                                    }
-                                  },
-                                  child: const Text('打开结果位置'),
-                                ),
+                              Wrap(
+                                children: [
+                                  TextButton(
+                                    onPressed: () =>
+                                        openOutput(o['final_path']),
+                                    child: const Text('打开结果'),
+                                  ),
+                                  TextButton(
+                                    onPressed: () => openOutput(
+                                      o['final_path'],
+                                      reveal: true,
+                                    ),
+                                    child: const Text('打开结果位置'),
+                                  ),
+                                ],
+                              ),
                             ],
                           ),
                       ],
@@ -406,7 +758,9 @@ class _Page extends State<ProcessingPage> {
                         .lastWhere((e) => e['task_id'] == t['id'])['status'],
                   ))
                 TextButton(
-                  onPressed: () => model.command('retry', {'task_id': t['id']}),
+                  onPressed: !model.connected || model.submitting
+                      ? null
+                      : () => model.command('retry', {'task_id': t['id']}),
                   child: const Text('重试任务'),
                 ),
             ],

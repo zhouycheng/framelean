@@ -2,147 +2,214 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-/// The Worker owns media operations. This class only transports commands/events.
+/// The bundled CLI owns Worker discovery, startup and protocol negotiation.
 class EngineGateway {
-  final HttpClient _http = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 3);
-  Map<String, dynamic>? _endpoint;
-  bool _closed = false;
-  String get runtimeDirectory =>
-      Platform.environment['FRAMELEAN_RUNTIME_DIR'] ??
-      (Platform.isWindows
-          ? '${Platform.environment['LOCALAPPDATA']}/FrameLean/runtime'
-          : '${Platform.environment['HOME']}/Library/Application Support/FrameLean/runtime');
+  String get executable {
+    final engine = Platform.environment['FRAMELEAN_ENGINE'];
+    final app = File(Platform.resolvedExecutable).parent;
+    final runtime = engine != null
+        ? File(engine).parent.path
+        : Platform.isMacOS
+        ? '${app.parent.path}/Resources/runtime'
+        : '${app.path}/runtime';
+    return '$runtime/framelean${Platform.isWindows ? '.exe' : ''}';
+  }
 
-  Future<void> connect() async {
-    Future<bool> discover() async {
-      try {
-        _endpoint = jsonDecode(
-          await File('$runtimeDirectory/endpoint.json').readAsString(),
-        ) as Map<String, dynamic>;
-        if (_endpoint!['protocol_version'] != 6) {
-          throw const FormatException('Worker 协议不兼容，请先退出旧版本后台');
-        }
-        final url = Uri.parse(_endpoint!['url'] as String);
-        if (url.scheme != 'http' || url.host != '127.0.0.1') {
-          throw const FormatException('Worker 地址无效');
-        }
-        final health = await call('health');
-        if (health['protocol_version'] != 6) {
-          throw const FormatException('Worker 协议不兼容');
-        }
-        return true;
-      } on FormatException {
-        rethrow;
-      } catch (_) {
-        _endpoint = null;
-        return false;
-      }
-    }
+  static String _seconds(int us) =>
+      '${us ~/ 1000000}.${(us % 1000000).toString().padLeft(6, '0')}';
 
-    if (await discover()) return;
-    final binary =
-        Platform.environment['FRAMELEAN_ENGINE'] ??
-        (Platform.isMacOS
-            ? '${File(Platform.resolvedExecutable).parent.parent.path}/Resources/runtime/framelean-engine'
-            : '${File(Platform.resolvedExecutable).parent.path}/runtime/framelean-engine.exe');
-    if (!await File(binary).exists()) {
-      throw FileSystemException(
-        '缺少 Worker，请运行打包脚本或配置 FRAMELEAN_ENGINE',
-        binary,
-      );
+  List<String> _arguments(String name, Map<String, dynamic> body) {
+    List<String> video(Map intent) => [
+      if (intent['hdr'] != null) ...['--hdr', intent['hdr']],
+      if (intent['encoder'] != null) ...['--encoder', intent['encoder']],
+    ];
+    switch (name) {
+      case 'snapshot':
+        return ['queue', 'status'];
+      case 'shutdown':
+        return ['worker', 'stop'];
+      case 'analyses':
+      case 'tasks':
+        return [
+          name,
+          '--limit',
+          '100',
+          if (body['cursor'] != null) ...['--cursor', '${body['cursor']}'],
+        ];
+      case 'task':
+      case 'reconcile':
+        return [
+          'task',
+          body['task_id'],
+          if (name == 'reconcile') '--reconcile',
+        ];
+      case 'cancel':
+        if (body['analysis_id'] != null) {
+          return ['cancel', '--analysis-id', body['analysis_id']];
+        }
+        return ['cancel', '--attempt-id', body['attempt_id']];
+      case 'retry':
+        return ['retry', body['task_id']];
+      case 'queue/top':
+        return ['queue', 'top', body['task_id']];
+      case 'queue/pause':
+      case 'queue/resume':
+        return name.split('/');
+      case 'analyze':
+        if (body['profile'] == 'advice' || body['profile'] == 'advice_ai') {
+          final path = List<String>.from(body['inputs']).single;
+          return [
+            'analyze',
+            path,
+            '--advice',
+            if (body['profile'] == 'advice_ai') '--ai',
+            if (body['output_directory'] != null) ...[
+              '--auto',
+              '--output',
+              body['output_directory'],
+            ],
+          ];
+        }
+        return [
+          'analyze',
+          '--profile',
+          body['profile'],
+          ...List<String>.from(body['inputs']),
+        ];
+      case 'compress':
+        return [
+          'compress',
+          '--async',
+          ...List<String>.from(body['inputs']),
+          '--output',
+          body['output_directory'],
+          if (body['metadata'] != null) ...['--metadata', body['metadata']],
+          ...video(body),
+          if (body['preset'] != null) ...['--preset', body['preset']],
+          if (body['target_bytes'] != null) ...[
+            '--target-size',
+            '${body['target_bytes']}B',
+          ],
+          if (body['max_height'] != null) ...[
+            '--max-height',
+            '${body['max_height']}',
+          ],
+        ];
+      case 'execute':
+        return ['execute', '--stdin'];
+      case 'options':
+      case 'plan':
+        final intent = body['intent'];
+        final selection = body['selection'];
+        final split = intent?['split'];
+        return [
+          name,
+          ...List<String>.from(body['analysis_ids']),
+          if (intent != null) ...['--operation', intent['operation']],
+          if (intent?['operation'] == 'compress') ...video(intent),
+          if (intent?['operation'] == 'compress' &&
+              intent['preservation'] != null) ...[
+            '--metadata',
+            intent['preservation'] == 'preserve'
+                ? 'strict'
+                : intent['preservation'],
+          ],
+          if (selection != null) ...['--format', selection['container']],
+          if (selection?['preset'] != null) ...[
+            '--preset',
+            selection['preset'],
+          ],
+          if (intent?['target_bytes'] != null) ...[
+            '--target-size',
+            '${intent['target_bytes']}B',
+          ],
+          if (intent?['max_height'] != null) ...[
+            '--max-height',
+            '${intent['max_height']}',
+          ],
+          if (split != null) ...['--mode', split['mode']],
+          if (split?['rule'] == 'duration') ...[
+            '--duration',
+            _seconds(split['duration_us']),
+          ],
+          if (split?['rule'] == 'chapters') '--chapters',
+          if (split?['rule'] == 'ranges')
+            for (final range in split['ranges']) ...[
+              '--range',
+              '${_seconds(range['start_us'])}:${_seconds(range['end_us'])}',
+            ],
+        ];
+      default:
+        throw ArgumentError.value(name, 'command');
     }
-    await Process.start(binary, [
-      'worker',
-      if (Platform.environment['FRAMELEAN_FLL'] != null)
-        Platform.environment['FRAMELEAN_FLL']!,
-    ], mode: ProcessStartMode.detached);
-    for (var n = 0; n < 60 && !_closed; n++) {
-      if (await discover()) return;
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-    }
-    throw const SocketException('Worker 启动超时，请检查运行组件');
+  }
+
+  Future<ProcessResult> run(List<String> args, String? input) async {
+    final process = await Process.start(executable, args);
+    if (input != null) process.stdin.add(utf8.encode(input));
+    final (
+      code,
+      stdout,
+      stderr,
+      _,
+    ) = await (
+      process.exitCode,
+      process.stdout.transform(utf8.decoder).join(),
+      process.stderr.transform(const Utf8Decoder(allowMalformed: true)).join(),
+      process.stdin.close(),
+    ).wait.timeout(
+      const Duration(seconds: 90),
+      onTimeout: () {
+        process.kill();
+        throw TimeoutException('CLI 响应超时');
+      },
+    );
+    return ProcessResult(process.pid, code, stdout, stderr);
   }
 
   Future<Map<String, dynamic>> call(
     String name, [
     Map<String, dynamic>? body,
   ]) async {
-    final endpoint = _endpoint;
-    if (endpoint == null) throw const SocketException('尚未连接 Worker');
-    final request = await _http.openUrl(
-      body == null ? 'GET' : 'POST',
-      Uri.parse('${endpoint['url']}/v6/$name'),
+    final args = [
+      '--json',
+      if (body?['request_id'] != null) ...[
+        '--request-id',
+        body!['request_id'] as String,
+      ],
+      ..._arguments(name, body ?? {}),
+    ];
+    final result = await run(
+      args,
+      name == 'execute'
+          ? jsonEncode({
+              'items': body!['items'],
+              'output_directory': body['output_directory'],
+            })
+          : null,
     );
-    request.headers.set(
-      HttpHeaders.authorizationHeader,
-      'Bearer ${endpoint['token']}',
-    );
-    if (body != null) {
-      request.headers.contentType = ContentType.json;
-      request.write(
-        jsonEncode({
-          ...body,
-          'request_id':
-              body['request_id'] ??
-              '${DateTime.now().microsecondsSinceEpoch}-$name',
-        }),
+    if ((result.stdout as String).trim().isEmpty) {
+      throw StateError('CLI 未返回结果 (${result.exitCode})：${result.stderr}');
+    }
+    final value = jsonDecode(result.stdout as String) as Map<String, dynamic>;
+    final error = value['error'];
+    if (error != null) {
+      final reasons = <String>{
+        for (final item in error['details']?['items'] as List? ?? [])
+          for (final diagnostic
+              in item['result']?['diagnostics'] as List? ?? [])
+            if (diagnostic['message'] is String) diagnostic['message'],
+      };
+      throw StateError(
+        ['${error['message']} (${error['code']})', ...reasons].join('\n'),
       );
     }
-    final response = await request.close().timeout(const Duration(seconds: 60));
-    final text = await utf8.decoder
-        .bind(response)
-        .join()
-        .timeout(const Duration(seconds: 60));
-    final data = jsonDecode(text) as Map<String, dynamic>;
-    if (response.statusCode >= 400) {
-      throw StateError('${data['error']?['message'] ?? '请求失败'}');
+    // A failed or canceled item still has a usable history or batch receipt.
+    if (result.exitCode != 0 &&
+        ![4, 5].contains(result.exitCode) &&
+        value['lifecycle'] != 'degraded') {
+      throw StateError('CLI 请求失败 (${result.exitCode})');
     }
-    return data;
-  }
-
-  Stream<Map<String, dynamic>> events() async* {
-    while (!_closed) {
-      try {
-        await connect();
-        final snapshot = await call('snapshot');
-        yield {'type': 'snapshot', 'data': snapshot};
-        final request = await _http.getUrl(
-          Uri.parse('${_endpoint!['url']}/v6/events'),
-        );
-        request.headers.set('Last-Event-ID', snapshot['event_id'] as String);
-        request.headers.set(
-          HttpHeaders.authorizationHeader,
-          'Bearer ${_endpoint!['token']}',
-        );
-        final response = await request.close().timeout(
-          const Duration(seconds: 60),
-        );
-        if (response.statusCode != 200) throw const SocketException('事件连接失败');
-        await for (final line
-            in response
-                .transform(utf8.decoder)
-                .transform(const LineSplitter())
-                .timeout(const Duration(seconds: 10))) {
-          if (_closed) return;
-          if (line.startsWith('data: ')) {
-            yield jsonDecode(line.substring(6)) as Map<String, dynamic>;
-          }
-        }
-      } catch (error) {
-        if (_closed) return;
-        yield {'connection_error': error.toString()};
-      }
-      await Future<void>.delayed(const Duration(seconds: 1));
-    }
-  }
-
-  void stopReconnect() {
-    _closed = true;
-  }
-
-  void close() {
-    _closed = true;
-    _http.close(force: true);
+    return value;
   }
 }
