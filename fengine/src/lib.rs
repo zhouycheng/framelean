@@ -5,6 +5,7 @@ mod gateway;
 mod host;
 mod publisher;
 mod queries;
+mod queue;
 mod repository;
 mod service_runtime;
 mod storage;

@@ -124,19 +124,32 @@ pub fn receipt(c: &Connection, name: &str, body: &Value) -> Result<Option<Value>
 pub fn request_digest(name: &str, body: &Value) -> String {
     fll_contracts::digest(&(fll_contracts::HTTP_VERSION, name, body))
 }
+pub fn next_queued(c: &Connection) -> Result<Option<(String, String)>> {
+    Ok(c.query_row(
+        "SELECT kind,id FROM (
+            SELECT 'analyze' AS kind,id,0 AS promoted_order,queue_order,0 AS slot_offset FROM analysis WHERE status='queued' AND submission_json IS NULL
+            UNION ALL
+            SELECT 'execute',id,promoted_order,COALESCE(dispatch_order,queue_order),slot_offset FROM execution_attempt WHERE status='queued'
+         ) ORDER BY promoted_order DESC,queue_order,slot_offset LIMIT 1",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).optional()?)
+}
+
 pub fn summary(c: &Connection) -> Result<Value> {
     let (paused, revision): (bool, i64) = c.query_row(
         "SELECT paused,revision FROM worker_state WHERE id=1",
         [],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let queued:i64=c.query_row("SELECT (SELECT count(*) FROM analysis WHERE status='queued')+(SELECT count(*) FROM execution_attempt WHERE status='queued')",[],|r|r.get(0))?;
+    let queued:i64=c.query_row("SELECT (SELECT count(*) FROM analysis WHERE status='queued' AND submission_json IS NULL)+(SELECT count(*) FROM execution_attempt WHERE status='queued')",[],|r|r.get(0))?;
+    let next_attempt = next_queued(c)?.and_then(|(kind, id)| (kind == "execute").then_some(id));
     let reconciling: i64 = c.query_row(
         "SELECT count(*) FROM execution_attempt WHERE status='reconciling'",
         [],
         |r| r.get(0),
     )?;
     Ok(
-        json!({"paused":paused,"revision":revision,"queue":{"queued":queued,"reconciling":reconciling}}),
+        json!({"paused":paused,"revision":revision,"queue":{"queued":queued,"next_attempt_id":next_attempt,"reconciling":reconciling}}),
     )
 }

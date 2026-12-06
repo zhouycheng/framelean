@@ -25,7 +25,8 @@ fn error(req: Request, rid: &str, e: Error) {
     let code = match e.code.as_str() {
         "not_found" => 404,
         "query_busy" | "worker_not_ready" | "worker_stopping" | "database_unavailable" => 503,
-        "request_conflict" | "plan_stale" | "source_changed" | "task_active" => 409,
+        "request_conflict" | "plan_stale" | "source_changed" | "task_active"
+        | "task_not_queued" | "queue_changed" => 409,
         _ => 400,
     };
     reply(req, code, json!({"request_id":rid,"error":e}));
@@ -69,7 +70,7 @@ pub fn handle(service: Arc<Service>, mut req: Request) {
             if name == "health" {
                 return Ok(service.events.snapshot());
             }
-            if name == "snapshot" {
+            if matches!(name, "snapshot" | "queue/list") {
                 return service.command(name, json!({}), Preparation::None);
             }
             let limit = parameter(query, "limit")
@@ -93,7 +94,10 @@ pub fn handle(service: Arc<Service>, mut req: Request) {
                 let snapshot = service.events.snapshot();
                 let attempt = &task["latest_attempt"];
                 let running = attempt["status"] == "running";
-                let event = if running && attempt["id"] == snapshot["active"]["id"] {
+                let preempted = running && attempt["id"] == snapshot["suspended"]["id"];
+                let event = if preempted {
+                    &snapshot["suspended"]["event"]
+                } else if running && attempt["id"] == snapshot["active"]["id"] {
                     &snapshot["active"]["event"]
                 } else {
                     &Value::Null
@@ -114,6 +118,8 @@ pub fn handle(service: Arc<Service>, mut req: Request) {
                 );
                 task["current_error"] = task["latest_attempt"]["error_json"].clone();
                 task["encoding_report"] = json!(report);
+                task["execution_preempted"] = json!(preempted);
+                task["execution_paused"] = json!(preempted || event["state"] == "paused");
                 Ok(task)
             } else if matches!(name, "tasks" | "analyses") {
                 queries::list(&c, name, limit, cursor)
@@ -172,8 +178,17 @@ pub fn handle(service: Arc<Service>, mut req: Request) {
             return Ok(prior);
         }
         let prepared = match name {
-            "analyze" => {
-                let inputs = array(&body, "inputs")?;
+            "analyze" | "compress/submit" => {
+                let inputs = if name == "compress/submit" {
+                    body["inputs"]
+                        .as_array()
+                        .filter(|v| !v.is_empty())
+                        .ok_or_else(|| {
+                            Error::new("batch_size", "request", "需要至少一个输入文件")
+                        })?
+                } else {
+                    array(&body, "inputs")?
+                };
                 let mut paths = vec![];
                 for value in inputs {
                     let p = value
@@ -190,7 +205,38 @@ pub fn handle(service: Arc<Service>, mut req: Request) {
                             .into_owned(),
                     );
                 }
-                Preparation::Inputs(paths)
+                if name == "compress/submit" {
+                    if body["intent"].is_null() {
+                        return Err(Error::new("invalid_arguments", "command", "缺少压缩意图"));
+                    }
+                    let intent = intent(&body)?;
+                    if intent.operation != "compress"
+                        || !matches!(intent.preservation.as_str(), "compatible" | "preserve")
+                        || intent.split.is_some()
+                        || intent
+                            .max_height
+                            .is_some_and(|h| ![480, 720, 1080].contains(&h))
+                        || intent.target_bytes == Some(0)
+                        || (intent.target_bytes.is_some() && !body["preset"].is_null())
+                    {
+                        return Err(Error::new(
+                            "invalid_arguments",
+                            "command",
+                            "压缩意图或体积参数无效",
+                        ));
+                    }
+                    for key in ["format", "preset"] {
+                        if !body[key].is_null() {
+                            text(&body, key)?;
+                        }
+                    }
+                    Preparation::Submission(
+                        paths,
+                        storage::directory(Path::new(text(&body, "output_directory")?))?,
+                    )
+                } else {
+                    Preparation::Inputs(paths)
+                }
             }
             "execute" => {
                 let output = storage::directory(Path::new(text(&body, "output_directory")?))?;
@@ -255,6 +301,12 @@ pub fn handle(service: Arc<Service>, mut req: Request) {
                 let c = repository::read(&service.config.database)?;
                 let task = queries::task(&c, text(&body, "task_id")?, 1, i64::MAX)?;
                 let t = &task["task"];
+                if t["plan_json"].is_null()
+                    && !queries::analysis(&c, text(t, "analysis_id")?)?["submission_json"].is_null()
+                {
+                    storage::directory(Path::new(text(t, "output_directory")?))?;
+                    return service.command(name, body.clone(), Preparation::DeferredRetry);
+                }
                 let old: ExecutionPlan =
                     serde_json::from_value(t["plan_json"].clone()).map_err(|_| {
                         Error::new("plan_required", "planning", "旧任务需要重新分析与创建方案")

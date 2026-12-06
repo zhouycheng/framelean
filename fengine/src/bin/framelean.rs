@@ -1,3 +1,5 @@
+mod directory;
+
 use clap::{Parser, Subcommand};
 use framelean_engine::{Error, Result, client::Client};
 use serde_json::{Value, json};
@@ -70,7 +72,22 @@ enum Action {
         split_args: SplitArgs,
     },
     Compress {
+        /// 将分析和压缩一起追加到队尾
+        #[arg(long = "async", conflicts_with_all=["next","before","preempt","analysis_ids"])]
+        enqueue: bool,
+        /// 当前工作结束后优先分析并执行本批任务
+        #[arg(long, conflicts_with = "before")]
+        next: bool,
+        /// 暂停当前 macOS H.264 压缩，优先执行本批任务
+        #[arg(long, conflicts_with_all=["before","next"])]
+        preempt: bool,
+        /// 将分析和压缩一起插到指定的等待任务前
+        #[arg(long, value_name = "TASK_ID")]
+        before: Option<String>,
         files: Vec<PathBuf>,
+        /// 递归扫描输入目录中的 MP4、MOV 和 MKV 视频
+        #[arg(long, conflicts_with = "analysis_ids")]
+        recursive: bool,
         #[arg(long = "analysis-id", conflicts_with = "files")]
         analysis_ids: Vec<String>,
         #[arg(short, long)]
@@ -126,6 +143,14 @@ enum Action {
     Watch {
         #[arg(required = true)]
         task_ids: Vec<String>,
+    },
+    /// 暂停正在编码的 H.264 压缩任务（macOS）
+    Pause {
+        task_id: String,
+    },
+    /// 继续同一次 H.264 压缩执行（macOS）
+    Resume {
+        task_id: String,
     },
     Cancel {
         #[arg(
@@ -256,9 +281,50 @@ fn parse_range(s: &str) -> std::result::Result<fll_contracts::TimeRange, String>
 }
 #[derive(Subcommand)]
 enum Queue {
+    /// 按执行顺序列出等待中的任务和队列版本
+    List,
+    /// 按给定顺序原子替换整个等待任务列表
+    Reorder {
+        #[arg(long)]
+        revision: u64,
+        #[arg(required = true)]
+        task_ids: Vec<String>,
+    },
+    /// 移动一个等待任务，其他任务保持相对顺序
+    Move {
+        task_id: String,
+        #[command(flatten)]
+        placement: Placement,
+        #[arg(long)]
+        revision: Option<u64>,
+    },
+    /// Move a waiting task to the front of the queue.
+    Top {
+        task_id: String,
+        #[arg(long)]
+        revision: Option<u64>,
+    },
     Pause,
     Resume,
     Status,
+}
+#[derive(clap::Args)]
+#[group(required = true, multiple = false)]
+struct Placement {
+    #[arg(long)]
+    first: bool,
+    #[arg(long)]
+    up: bool,
+    #[arg(long)]
+    down: bool,
+    #[arg(long)]
+    last: bool,
+    #[arg(long, value_name = "TASK_ID")]
+    before: Option<String>,
+    #[arg(long, value_name = "TASK_ID")]
+    after: Option<String>,
+    #[arg(long, value_name = "POSITION")]
+    at: Option<u64>,
 }
 #[derive(Subcommand)]
 enum Worker {
@@ -450,6 +516,48 @@ fn watch(client: &Client, task_ids: &[String]) -> Result<Value> {
         thread::sleep(Duration::from_secs(1));
     }
 }
+fn control_execution(client: &Client, task_id: &str, paused: bool, root: &str) -> Result<Value> {
+    let name = if paused {
+        "execution/pause"
+    } else {
+        "execution/resume"
+    };
+    let mut result = write(client, name, json!({"task_id":task_id}), root)?;
+    let state = if paused { "paused" } else { "running" };
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let snap = client.call("snapshot", None)?;
+        let active = &snap["active"];
+        if active["id"] != result["attempt_id"]
+            || active["event"]["operation_id"] != result["attempt_id"]
+            || active["event"].get("state").is_some_and(|s| {
+                matches!(
+                    s.as_str(),
+                    Some("validating" | "succeeded" | "canceled" | "failed")
+                )
+            })
+        {
+            return Err(Error::new(
+                "execution_changed",
+                "execute",
+                "该次编码已离开可暂停阶段，请查看任务状态",
+            ));
+        }
+        if active["event"]["state"] == state {
+            result["state"] = json!(state);
+            result["processed_time_us"] = active["event"]["processed_time_us"].clone();
+            return Ok(result);
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(Error::new(
+                "control_pending",
+                "execute",
+                "已发送请求，尚未确认编码状态，可用 queue status 核对",
+            ));
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
 fn run(args: &Args) -> Result<Value> {
     let start = !matches!(
         args.command,
@@ -632,6 +740,7 @@ fn run(args: &Args) -> Result<Value> {
             } else {
                 "basic"
             };
+            let file_batch = operation == "compress" && files.len() > 1;
             if target.is_some() && preset.is_some() {
                 return Err(Error::new(
                     "invalid_arguments",
@@ -648,6 +757,76 @@ fn run(args: &Args) -> Result<Value> {
             }
             let output_path = absolute(output)?;
             let intent = video.intent(operation, split)?;
+            let compression = directory::Compression {
+                output: &output_path,
+                wait: *wait,
+                format,
+                preset,
+                intent: &intent,
+            };
+            if let Action::Compress {
+                recursive,
+                next,
+                before,
+                preempt,
+                enqueue,
+                ..
+            } = &args.command
+            {
+                let placement = before
+                    .as_ref()
+                    .map(|id| json!({"before":id}))
+                    .or_else(|| (*next || *preempt).then(|| json!("next")))
+                    .or_else(|| enqueue.then(|| json!("last")));
+                let mut urgent = placement.map(|placement|json!({
+                    "placement":placement,"preset":preset,"format":format,"output_directory":output_path,
+                    "intent":intent
+                }));
+                if *preempt && let Some(request) = urgent.as_mut() {
+                    request["preempt"] = json!(true);
+                }
+                if files.iter().any(|path| path.is_dir()) {
+                    return directory::compress(
+                        &client,
+                        files,
+                        *recursive,
+                        &compression,
+                        &root,
+                        urgent.as_ref(),
+                    );
+                }
+                if *recursive {
+                    return Err(Error::new(
+                        "invalid_arguments",
+                        "cli",
+                        "--recursive 需要输入目录",
+                    ));
+                }
+                if let Some(mut body) = urgent {
+                    let mut inputs = files
+                        .iter()
+                        .map(|p| absolute(p))
+                        .collect::<Result<Vec<_>>>()?;
+                    for id in analysis_ids {
+                        let a = client.call(&format!("analyses/{id}"), None)?;
+                        inputs.push(
+                            a["input"]
+                                .as_str()
+                                .ok_or_else(|| {
+                                    Error::new("analysis_stale", "cli", "找不到素材路径")
+                                })?
+                                .into(),
+                        );
+                    }
+                    body["inputs"] = json!(inputs);
+                    let accepted = write(&client, "compress/submit", body, &root)?;
+                    return if *wait {
+                        directory::report(&client, accepted, true, vec![], vec![])
+                    } else {
+                        Ok(accepted)
+                    };
+                }
+            }
             let analysis_ids = if !files.is_empty() {
                 let inputs = files
                     .iter()
@@ -690,7 +869,24 @@ fn run(args: &Args) -> Result<Value> {
                     "提供文件或 --analysis-id",
                 ));
             }
-            let plans = prepare(&client, &analysis_ids, format, preset, &intent)?;
+            let plans = match prepare(&client, &analysis_ids, format, preset, &intent) {
+                Ok(plans) => plans,
+                Err(error) if file_batch && error.code == "no_viable_plan" => {
+                    let mut analyses = Vec::with_capacity(analysis_ids.len());
+                    for (path, id) in files.iter().zip(&analysis_ids) {
+                        let key = format!("file-{}", fll_contracts::digest(&(&root, id)));
+                        analyses.push((PathBuf::from(absolute(path)?), key, vec![id.clone()]));
+                    }
+                    return directory::submit_analyses(
+                        &client,
+                        analyses,
+                        &compression,
+                        vec![],
+                        vec![],
+                    );
+                }
+                Err(error) => return Err(error),
+            };
             for item in plans["items"].as_array().unwrap() {
                 eprintln!(
                     "方案 {}：{} → {}",
@@ -700,6 +896,9 @@ fn run(args: &Args) -> Result<Value> {
                 );
             }
             let accepted = execute_plans(&client, &plans, &output_path, &root)?;
+            if file_batch || (operation == "compress" && *wait) {
+                return directory::report(&client, accepted, *wait, vec![], vec![]);
+            }
             if *wait {
                 eprintln!("任务已入队：{}", accepted["task_ids"]);
                 watch(&client, &ids(&accepted, "task_ids")?)
@@ -743,6 +942,8 @@ fn run(args: &Args) -> Result<Value> {
             }
         }
         Action::Watch { task_ids } => watch(&client, task_ids),
+        Action::Pause { task_id } => control_execution(&client, task_id, true, &root),
+        Action::Resume { task_id } => control_execution(&client, task_id, false, &root),
         Action::Cancel {
             attempt_id,
             analysis_id,
@@ -761,8 +962,48 @@ fn run(args: &Args) -> Result<Value> {
             }
         }
         Action::Queue { command } => match command {
+            Queue::List => client.call("queue/list", None),
+            Queue::Reorder { revision, task_ids } => write(
+                &client,
+                "queue/reorder",
+                json!({"revision":revision,"task_ids":task_ids}),
+                &root,
+            ),
+            Queue::Move {
+                task_id,
+                placement,
+                revision,
+            } => {
+                let mut body = if let Some(anchor) = &placement.before {
+                    json!({"position":"before","anchor":anchor})
+                } else if let Some(anchor) = &placement.after {
+                    json!({"position":"after","anchor":anchor})
+                } else if let Some(at) = placement.at {
+                    json!({"position":"at","at":at})
+                } else if placement.up {
+                    json!({"position":"up"})
+                } else if placement.down {
+                    json!({"position":"down"})
+                } else if placement.first {
+                    json!({"position":"first"})
+                } else {
+                    json!({"position":"last"})
+                };
+                body["task_id"] = json!(task_id);
+                if let Some(revision) = revision {
+                    body["revision"] = json!(revision);
+                }
+                write(&client, "queue/move", body, &root)
+            }
             Queue::Pause => write(&client, "queue/pause", json!({}), &root),
             Queue::Resume => write(&client, "queue/resume", json!({}), &root),
+            Queue::Top { task_id, revision } => {
+                let mut body = json!({"task_id":task_id});
+                if let Some(revision) = revision {
+                    body["revision"] = json!(revision);
+                }
+                write(&client, "queue/top", body, &root)
+            }
             Queue::Status => client.call("snapshot", None),
         },
         Action::Worker { command } => match command {
@@ -865,6 +1106,17 @@ fn main() {
     match run(&args) {
         Ok(value) => {
             let code = exit_code(&value);
+            if value["metadata_pending"] == true {
+                for entry in value["metadata"].as_array().into_iter().flatten() {
+                    if entry["metadata_pending"] == true {
+                        eprintln!(
+                            "{}：元数据检查待完成，使用 framelean watch {} 查看逐项提示",
+                            entry["input"].as_str().unwrap_or(""),
+                            entry["task_id"].as_str().unwrap_or("")
+                        );
+                    }
+                }
+            }
             if matches!(args.command, Action::Retry { .. } | Action::Execute { .. }) {
                 for entry in value["metadata"].as_array().into_iter().flatten() {
                     print_metadata(
@@ -875,6 +1127,23 @@ fn main() {
             }
             if args.json {
                 println!("{value}");
+            } else if matches!(
+                args.command,
+                Action::Queue {
+                    command: Queue::List
+                }
+            ) {
+                println!("等待队列 · 版本 {}", value["queue_revision"]);
+                for (i, item) in value["items"].as_array().unwrap().iter().enumerate() {
+                    println!(
+                        "{}  {}  {}",
+                        i + 1,
+                        item["task_id"].as_str().unwrap(),
+                        item["input"].as_str().unwrap()
+                    );
+                }
+            } else if value.get("summary").is_some() {
+                directory::print_report(&value);
             } else {
                 println!("{}", serde_json::to_string_pretty(&value).unwrap());
             }
@@ -940,7 +1209,10 @@ mod tests {
     }
     #[test]
     fn explicit_media_options() {
-        for options in [vec!["compress", "a", "-o", "out", "--hdr", "unknown"]] {
+        for options in [
+            vec!["compress", "a", "-o", "out", "--async", "--next"],
+            vec!["compress", "a", "-o", "out", "--hdr", "unknown"],
+        ] {
             assert!(Args::try_parse_from(["framelean"].into_iter().chain(options)).is_err());
         }
         let video = VideoArgs {

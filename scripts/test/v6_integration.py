@@ -167,6 +167,32 @@ def host(engine, library, operation, schema=5):
         p.wait()
 
 
+def verify_queue_top(w, aid):
+    w.call('queue/pause', {})
+    tasks = [w.enqueue(aid, operation='convert', container='mkv') for _ in range(4)]
+    ids = [task['task_ids'][0] for task in tasks]
+    attempts = [task['attempt_ids'][0] for task in tasks]
+    w.cli('queue', 'top', ids[2])
+    request = {'task_id': ids[3], 'request_id': 'top-fourth'}
+    receipt = w.call('queue/top', request)
+    w.cli('queue', 'top', ids[2])
+    w.kill()
+    w.start()
+    assert w.call('queue/top', request) == receipt
+    state = w.cli('queue', 'status')
+    assert state['paused'] and state['queue']['next_attempt_id'] == attempts[2]
+    w.cli('queue', 'resume')
+    for task in ids:
+        assert w.terminal(task)['latest_attempt']['status'] == 'succeeded'
+    with sqlite3.connect(w.data/'framelean-v2.sqlite3') as db:
+        published = db.execute(
+            'SELECT attempt_id FROM output_artifact WHERE attempt_id IN (?,?,?,?) ORDER BY rowid',
+            attempts,
+        ).fetchall()
+    assert [row[0] for row in published] == [attempts[i] for i in (2, 3, 0, 1)]
+    rejects(lambda: w.call('queue/top', {'task_id': ids[2]}), 'task_not_queued')
+
+
 def main():
     parser = argparse.ArgumentParser()
     for arg in ('engine', 'library', 'cli', 'sample'):
@@ -189,6 +215,13 @@ def main():
         ffmpeg('-i', source, '-t', '1', '-vf', 'setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc', '-c:v', 'libx264', '-an', hdr)
         ffmpeg('-i', source, '-t', '1', '-map', '0:v:0', '-map', '0:a:0', '-map', '0:a:0', '-c', 'copy', multi)
         bad.write_bytes(b'broken input')
+        queue = Worker(root/'priority', engine, library, cli)
+        try:
+            queue.start()
+            verify_queue_top(queue, queue.analyze([source])[0]['id'])
+            passed('queue promotions survive restart and preserve FIFO among other tasks')
+        finally:
+            queue.kill()
         w = Worker(root/'main', engine, library, cli)
         try:
             assert w.start()['lifecycle'] == 'ready'

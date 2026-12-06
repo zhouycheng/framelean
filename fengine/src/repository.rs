@@ -69,6 +69,15 @@ fn reference(version: i64) -> Result<Connection> {
     if version >= 3 {
         db.execute_batch(include_str!("migration_v3.sql"))?;
     }
+    if version >= 4 {
+        db.execute_batch(include_str!("migration_v4.sql"))?;
+    }
+    if version >= 5 {
+        db.execute_batch(include_str!("migration_v5.sql"))?;
+    }
+    if version >= 6 {
+        db.execute_batch(include_str!("migration_v6.sql"))?;
+    }
     Ok(db)
 }
 fn schema(db: &Connection) -> Result<Vec<Value>> {
@@ -93,7 +102,7 @@ fn schema(db: &Connection) -> Result<Vec<Value>> {
     }
     let indexes = rows(
         db,
-        "SELECT name,sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL ORDER BY name",
+        "SELECT name,sql FROM sqlite_master WHERE type IN ('index','trigger') AND sql IS NOT NULL ORDER BY name",
         [],
     )?;
     for mut index in indexes {
@@ -167,7 +176,7 @@ pub fn open(path: &Path) -> Result<Connection> {
             migrated?;
         }
         2 => verify(&db, 2)?,
-        3 => verify(&db, 3)?,
+        3..=6 => verify(&db, version)?,
         _ => {
             return Err(Error::new(
                 "schema_version",
@@ -180,6 +189,24 @@ pub fn open(path: &Path) -> Result<Connection> {
         let tx = db.transaction()?;
         tx.execute_batch(include_str!("migration_v3.sql"))?;
         verify(&tx, 3)?;
+        tx.commit()?;
+    }
+    if version < 4 {
+        let tx = db.transaction()?;
+        tx.execute_batch(include_str!("migration_v4.sql"))?;
+        verify(&tx, 4)?;
+        tx.commit()?;
+    }
+    if version < 5 {
+        let tx = db.transaction()?;
+        tx.execute_batch(include_str!("migration_v5.sql"))?;
+        verify(&tx, 5)?;
+        tx.commit()?;
+    }
+    if version < 6 {
+        let tx = db.transaction()?;
+        tx.execute_batch(include_str!("migration_v6.sql"))?;
+        verify(&tx, 6)?;
         tx.commit()?;
     }
     Ok(db)
@@ -215,7 +242,7 @@ mod tests {
             upgraded
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            3
+            6
         );
         assert_eq!(
             upgraded
@@ -226,6 +253,36 @@ mod tests {
         );
         drop(upgraded);
         open(&p).unwrap();
+        std::fs::remove_file(p).unwrap();
+    }
+    #[test]
+    fn migrate_v4_waiting_order() {
+        let (p, db) = fixture();
+        for sql in [
+            include_str!("migration_v2.sql"),
+            include_str!("migration_v3.sql"),
+            include_str!("migration_v4.sql"),
+        ] {
+            db.execute_batch(sql).unwrap();
+        }
+        db.execute_batch("INSERT INTO media_source VALUES('s','clip.mp4',0);
+            INSERT INTO analysis(id,source_id,source_fingerprint,status,queue_order,created_at) VALUES('a','s','{}','succeeded',1,0);").unwrap();
+        for (i, priority) in [(2, 0), (3, 0), (4, 5)] {
+            let id = i.to_string();
+            db.execute("INSERT INTO processing_task(id,analysis_id,preset_json,output_directory,created_at) VALUES(?1,'a','{}','out',0)", [&id]).unwrap();
+            db.execute("INSERT INTO execution_attempt(id,task_id,attempt_number,queue_order,status,promoted_order) VALUES(?1,?1,1,?2,'queued',?3)", rusqlite::params![id,i,priority]).unwrap();
+        }
+        drop(db);
+        let upgraded = open(&p).unwrap();
+        let list = crate::queue::list(&upgraded).unwrap();
+        let order: Vec<_> = list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["task_id"].as_str().unwrap())
+            .collect();
+        assert_eq!(order, ["4", "2", "3"]);
+        drop(upgraded);
         std::fs::remove_file(p).unwrap();
     }
     #[test]

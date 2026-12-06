@@ -10,12 +10,33 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread,
     time::{Duration, Instant},
 };
 const MAX_FRAME: usize = 1024 * 1024;
+#[derive(Default)]
+pub(crate) struct PauseControl {
+    generation: AtomicU64,
+    acknowledged: AtomicU64,
+}
+impl PauseControl {
+    pub fn set(&self, pause: bool) {
+        let _ = self
+            .generation
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+                ((n % 2 == 1) != pause).then_some(n + 1)
+            });
+    }
+    pub fn requested(&self) -> bool {
+        self.generation.load(Ordering::SeqCst) % 2 == 1
+    }
+    pub fn confirmed(&self) -> bool {
+        let n = self.generation.load(Ordering::SeqCst);
+        n % 2 == 1 && self.acknowledged.load(Ordering::SeqCst) == n
+    }
+}
 struct ManagedChild(Child);
 impl std::ops::Deref for ManagedChild {
     type Target = Child;
@@ -117,6 +138,10 @@ pub fn entry(path: &Path, probe: bool) -> Result<()> {
         let cancel = *lib
             .get::<unsafe extern "C" fn(*const c_void)>(b"fll_cancel\0")
             .map_err(component)?;
+        let set_paused = lib
+            .get::<unsafe extern "C" fn(*const c_void, u8)>(b"fll_set_paused\0")
+            .ok()
+            .map(|symbol| *symbol);
         let release = lib
             .get::<unsafe extern "C" fn(*mut c_void)>(b"fll_release\0")
             .map_err(component)?;
@@ -126,6 +151,8 @@ pub fn entry(path: &Path, probe: bool) -> Result<()> {
         }
         let live = Arc::new(Mutex::new(handle as usize));
         let control = live.clone();
+        let generation = Arc::new(AtomicU64::new(0));
+        let applied = generation.clone();
         thread::spawn(move || {
             loop {
                 match line(&mut input) {
@@ -135,7 +162,28 @@ pub fn entry(path: &Path, probe: bool) -> Result<()> {
                             cancel(*p as *const c_void);
                         }
                     }
-                    Ok(Some(_)) => {}
+                    Ok(Some(v)) => {
+                        let (flag, n) = match v.trim() {
+                            "pause" => (1, 0),
+                            "resume" => (0, 0),
+                            command => {
+                                let Some(n) = command
+                                    .strip_prefix("pause-control ")
+                                    .and_then(|s| s.parse::<u64>().ok())
+                                else {
+                                    continue;
+                                };
+                                ((n % 2) as u8, n)
+                            }
+                        };
+                        let p = control.lock().unwrap();
+                        if *p != 0
+                            && let Some(set) = set_paused
+                        {
+                            set(*p as *const c_void, flag);
+                            applied.store(n, Ordering::SeqCst);
+                        }
+                    }
                     _ => std::process::exit(3),
                 }
             }
@@ -143,8 +191,13 @@ pub fn entry(path: &Path, probe: bool) -> Result<()> {
         loop {
             // A malformed live operation must terminate the Host before unloading its library.
             let read = (|| -> Result<(Value, OperationEvent)> {
-                let value = buffer(&lib, poll(handle))?;
+                let _guard = live.lock().unwrap();
+                let mut value = buffer(&lib, poll(handle))?;
                 let event = serde_json::from_value(value.clone())?;
+                let applied = generation.load(Ordering::SeqCst);
+                if applied != 0 {
+                    value["control_generation"] = json!(applied);
+                }
                 Ok((value, event))
             })();
             let (value, event) = read.unwrap_or_else(|e| {
@@ -167,13 +220,15 @@ pub fn entry(path: &Path, probe: bool) -> Result<()> {
     }
 }
 
-pub fn run(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run(
     binary: &Path,
     library: &Path,
     log_dir: &Path,
     request: &FllRequest,
     cancel: &AtomicBool,
     timeout: Option<Duration>,
+    pause: Option<&PauseControl>,
     mut progress: impl FnMut(u32, &OperationEvent),
 ) -> Result<Value> {
     let rotation = LOG_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap();
@@ -242,6 +297,7 @@ pub fn run(
     let start = Instant::now();
     let mut ready_at = None;
     let mut cancel_at = None;
+    let mut sent_pause = 0;
     let mut failure = None;
     loop {
         let (last, error, ready) = observed.lock().unwrap().clone();
@@ -251,13 +307,25 @@ pub fn run(
         if let Some(e) = error {
             failure = Some(Error::new("host_protocol", "host", e));
         }
-        if let Some(v) = last {
+        if let Some(mut v) = last {
             if v["type"] == "host_error" {
                 failure = Some(Error(serde_json::from_value(v["error"].clone())?));
             } else {
+                let generation = v
+                    .as_object_mut()
+                    .and_then(|m| m.remove("control_generation"))
+                    .and_then(|n| n.as_u64());
                 match serde_json::from_value::<OperationEvent>(v) {
                     Ok(event) if event.operation_id == request.operation_id => {
-                        progress(child.id(), &event)
+                        // 单次分析或规划结束时，整个任务仍可能处于执行中。
+                        if !event.terminal() {
+                            progress(child.id(), &event);
+                        }
+                        if let (Some(pause), Some(n)) = (pause, generation)
+                            && event.state == "paused"
+                        {
+                            pause.acknowledged.store(n, Ordering::SeqCst);
+                        }
                     }
                     _ => {
                         failure = Some(Error::new(
@@ -274,6 +342,17 @@ pub fn run(
             || ready_at.is_some_and(|at| timeout.is_some_and(|t| at.elapsed() > t))
         {
             failure = Some(Error::new("host_timeout", "host", "Host 超过等待期限"));
+        }
+        if ready
+            && !cancel.load(Ordering::SeqCst)
+            && let Some(pause) = pause
+        {
+            let requested = pause.generation.load(Ordering::SeqCst);
+            if requested != sent_pause {
+                // Terminal events can race a control write as the Host exits.
+                let _ = writeln!(stdin, "pause-control {requested}");
+                sent_pause = requested;
+            }
         }
         if cancel.load(Ordering::SeqCst) {
             if cancel_at.is_none() {
@@ -301,6 +380,10 @@ pub fn run(
             })?;
             if last["type"] == "host_error" {
                 return Err(Error(serde_json::from_value(last["error"].clone())?));
+            }
+            let mut last = last;
+            if let Some(map) = last.as_object_mut() {
+                map.remove("control_generation");
             }
             let event: OperationEvent = serde_json::from_value(last)?;
             if !status.success() || !event.terminal() || event.operation_id != request.operation_id
