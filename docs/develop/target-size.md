@@ -1,5 +1,7 @@
 # 目标体积压缩与显式尺寸控制
 
+本页保留 2026-11-01 阶段接口记录；当前 HTTP 6 与方案组接口见 [P2 媒体工具箱](toolbox.md)，CLI 参数语义延续。
+
 实现日期：2026-11-01。HTTP 5 / FLL JSON 4 / MediaFacts 3 / ExecutionPlan 3 / C ABI 1 / SQLite 3。macOS 验证结果另记；Windows 待用户实测。
 
 ## CLI
@@ -15,7 +17,7 @@ framelean plan ANALYSIS_ID --target-size 20MB --max-height 720
 
 输出目录先创建。大小为带 B / MB / MiB 单位的正整数；MB=1,000,000 bytes，MiB=1,048,576 bytes。目标是每个完整输出文件的严格上限。`--target-size` 和 `--preset` 互斥；未指定目标时默认 balanced。`--max-height` 为 480/720/1080，按高度等比缩小到偶数尺寸，不放大，不自动降档。压缩继续生成新结果，质量和源文件大小不构成目标体积模式的承诺。
 
-批量仍整批预检查；入队后各项分别执行。目标过小、音频及封装预算无法容纳、无共同方案时返回退出码 2；编码或有界修正失败返回 4。退出观察不取消后台任务。
+单文件在规划阶段发现预算不足时返回退出码 2。普通多文件和目录压缩会记录各文件的失败原因，继续执行可处理的文件。批次有失败项或编码后仍超限时返回 4。退出观察后，后台任务继续执行。[CLI 批量结果](cli.md#多文件和整目录压缩)
 
 ## 分析、方案和执行
 
@@ -25,7 +27,7 @@ HTTP `/v5/analyze` 增加 `profile`。options、plan、execute 的 intent 增加
 
 ExecutionPlan 的 video 参数用带标签的 rate_control 区分 crf 与 two_pass。目标模式保存 bitrate、target_bytes、audio_bytes、max_corrections=1；尺寸来自显式目标。resource_hint 包含输出预算和统计工作目录空间估计。执行器消费方案策略，实际修正参数进入执行报告。
 
-初始视频预算扣除 AAC 字节和 max(64 KiB, 目标的 2%) 封装预留。通过 libav/libx264 首遍统计、第二遍输出；超限后依据真实视频载荷和封装开销降低码率，至多再编码一次。保留 AAC、视频帧时间戳和相对音视频偏移；缩放使用 libswscale。关闭文件后校验真实字节数及媒体事实，达标后才发布。已知预算不足 1 kbit/s 的方案拒绝；上限不代表画质下限。
+初始视频预算扣除 AAC 字节和 max(64 KiB, 目标的 2%) 封装预留。libav/libx264 首遍统计，第二遍输出。若超限，再按实测封装开销计算可用视频字节，额外预留其中的 5% 或 4 KiB，取较大者，然后降低码率，至多再编码一次。保留 AAC、视频帧时间戳和相对音视频偏移，缩放使用 libswscale。关闭文件后校验真实字节数及媒体事实，达标后才发布。已知预算不足 1 kbit/s 的方案会在规划时给出原因。
 
 阶段通过 SSE 的 event.phase 展示 pass1/pass2/size_correction，扫描使用 scanning；数据库执行状态保持 running，最终进入 validating/publishing。遍次结束不等于正式完成。报告保存实际码率、输出大小与视频有效载荷，失败也保留已取得的报告。
 

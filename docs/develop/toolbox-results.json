@@ -1,0 +1,195 @@
+{
+  "date": "2026-11-05",
+  "platform": "macOS arm64",
+  "versions": {
+    "http": 6,
+    "fll_json": 5,
+    "facts": 4,
+    "plan": 4,
+    "c_abi": 1,
+    "sqlite": 3
+  },
+  "acceptance": {
+    "toolbox": {
+      "passed": 23,
+      "checks": [
+        "audio flac conversion and independent PCM decode",
+        "audio wav conversion and independent PCM decode",
+        "audio mp3 conversion and independent PCM decode",
+        "audio m4a conversion and independent PCM decode",
+        "three audio presets and M4A default",
+        "MP3 and AAC inputs to 24-bit lossless encoding",
+        "mono bitrate and 24-bit PCM preservation",
+        "PNG and WebP lossless pixels including transparent RGB",
+        "JPEG input/output and default WebP compression",
+        "EXIF orientation and ICC retained across all image containers",
+        "transparency and unadapted metadata refused before enqueue",
+        "lossy WebP alpha retained; animated, corrupt and excessive images rejected",
+        "duration splitting, B frames, exact frame count, final short segment and audio trim",
+        "explicit ranges preserve source VFR-capable presentation timestamps",
+        "IDR-aligned fast segments independently decode",
+        "nearest keyframe tie-breaking, shared boundaries and copied video pixels",
+        "chapter extraction retains titles and source intervals in immutable plans",
+        "MP4 chapter data track is recognized and source chapter titles are retained",
+        "atomic expansion, request deduplication, independent segment cancel/retry preserves siblings",
+        "real VFR range preserves presentation timestamps",
+        "nonzero presentation origin with offset audio is trimmed on one media timeline",
+        "HEVC accurate splitting and unsupported fast-mode rejection",
+        "invalid intervals and output-count limit rejected atomically"
+      ]
+    },
+    "core": {
+      "passed": 15,
+      "checks": [
+        "mixed media facts, unsupported choices hidden, batch intersection, request deduplication",
+        "JSON version and fields, immutable execution plan, source hardlink protection, atomic batch rejection",
+        "real decode, AAC packet/timestamp equality, silent input, Unicode paths, collision and retry history",
+        "Host crash isolation, active cancellation bound, CLI observation exit and reconnect",
+        "running Worker interruption, source change and output write failure",
+        "probeable late corruption fails execution without publishing damaged result",
+        "actual abort/restart at validation, intent, link, success commit and persisted cancel intent",
+        "cancel during publication converges to successful published result",
+        "unavailable output directory remains reconciling and explicit reconciliation succeeds",
+        "identical unrelated file is preserved rather than mistaken for published hardlink",
+        "cleanup identity failure preserves file and successful result",
+        "10000 attempt history bounded pagination and slow event subscription responsiveness",
+        "512 MiB publication hash recovery keeps snapshot responsive",
+        "missing FLL is diagnosable without terminating gateway",
+        "FLL ABI and JSON negotiation diagnose old components"
+      ]
+    },
+    "conversion": {
+      "passed": 18,
+      "checks": [
+        "matrix h264-mp4-True.mp4",
+        "matrix h264-mp4-False.mp4",
+        "matrix h264-mov-True.mov",
+        "matrix h264-mov-False.mov",
+        "matrix h264-mkv-True.mkv",
+        "matrix h264-mkv-False.mkv",
+        "matrix hevc-mp4-True.mp4",
+        "matrix hevc-mp4-False.mp4",
+        "matrix hevc-mov-True.mov",
+        "matrix hevc-mov-False.mov",
+        "matrix hevc-mkv-True.mkv",
+        "matrix hevc-mkv-False.mkv",
+        "three presets, legacy alias and collision-safe output",
+        "chapters identified, incompatible batch rejected before enqueue",
+        "subtitle, attachment and HEVC 10-bit facts exclude unsupported choices",
+        "mixed H264 and HEVC batch shares selection with distinct execution chains",
+        "extended language hides MP4 before enqueue and remains preserved in MKV",
+        "CLI requires conversion format and rejects unknown preset"
+      ]
+    },
+    "size": {
+      "passed": 12,
+      "checks": [
+        "two-pass H264 AAC/silent MP4/MKV outputs satisfy byte limits and preserve frames/PTS",
+        "portrait CRF scaling at 480/720/1080 preserves aspect ratio",
+        "target-size mode preserves VFR and nonzero audio/video offset",
+        "basic analysis gets immutable budget analysis; small source is never enlarged",
+        "insufficient audio/container budget, conflicting flags, invalid height and zero rejected before enqueue",
+        "large preserved metadata triggers one bounded correction and still satisfies limit",
+        "unreachable metadata overhead fails without formal publication",
+        "cancel pass1 and crash Host in pass2/correction clean statistics and keep Worker usable",
+        "Worker abort in two-pass execution restarts interrupted and cleans statistics",
+        "HEVC target mode with generous budget still generates valid H264 output",
+        "temporary size change after validation cannot publish an oversized result",
+        "isolated FLL ABI cancellation interrupts a full packet scan"
+      ]
+    },
+    "lifecycle": {
+      "passed": 8,
+      "checks": [
+        "running conversion Worker abort preserves interrupted state and cleans owned output",
+        "conversion Host crash, bounded cancel and subsequent task success",
+        "conversion abort recovery at validation, publish intent, link and successful commit",
+        "conversion cancellation intent survives Worker abort",
+        "conversion observer exit/reconnect and naming collisions",
+        "conversion rejects changed source and missing output directory",
+        "legacy publishing plan reconciles registered output before new-plan checks",
+        "old queued plan retired, history retained, schema unchanged and retry requires replanning"
+      ]
+    },
+    "compress-edges": {
+      "passed": 4,
+      "checks": [
+        "VFR frames and nonzero AV offset preserved",
+        "read-only output rejected without files",
+        "real ENOSPC during encoding, no publication, owned temporary cleaned",
+        "real SQLite volume full rolls back, degrades, retains queued work on restart"
+      ]
+    },
+    "convert-edges": {
+      "passed": 4,
+      "checks": [
+        "VFR frames and nonzero AV offset preserved",
+        "read-only output rejected without files",
+        "real ENOSPC during encoding, no publication, owned temporary cleaned",
+        "real SQLite volume full rolls back, degrades, retains queued work on restart"
+      ]
+    }
+  },
+  "total_acceptance_groups": 84,
+  "unit_tests": {
+    "fll": 1,
+    "contract": 2,
+    "engine": 10
+  },
+  "clippy": "passed",
+  "flutter": {
+    "analysis": "passed",
+    "model_tests": 3,
+    "real_worker_tests": 1
+  },
+  "query_contention": {
+    "concurrent_query_succeeded": true,
+    "task_count": 1
+  },
+  "independent_package": {
+    "independent_copy": true,
+    "minimal_system_path": true,
+    "no_component_overrides": true,
+    "compression_succeeded": true,
+    "conversion_succeeded": true,
+    "target_size_succeeded": true,
+    "missing_bundled_dependency_diagnosed": true,
+    "real_audio_lossless_pcm": true,
+    "image_lossless_pixels": true,
+    "segment_succeeded": true
+  },
+  "native": {
+    "backend_versions": {
+      "avcodec": 4129126,
+      "avformat": 4129126,
+      "avutil": 3998054,
+      "compatible": true,
+      "compiled_majors": [
+        63,
+        63,
+        61
+      ]
+    },
+    "components": 24,
+    "worker_links_native_media": false,
+    "desktop_cli_runtime_identical": true,
+    "desktop_signature": "ad-hoc verified",
+    "archives": {
+      "framelean-toolbox-cli-macos-arm64.zip": {
+        "sha256": "767eb72b8f9a83b809fc51da7e6c23b89994f898ccd6d6fbf34d7adde7493a18",
+        "bytes": 15435322
+      },
+      "framelean-toolbox-desktop-macos-arm64.zip": {
+        "sha256": "f1ce2834ed7df6143283497b9cb0cf9f566bbc0583a90b3790755edb7abc1a13",
+        "bytes": 33072137
+      }
+    }
+  },
+  "unverified": [
+    "Windows build and device execution",
+    "manual listening",
+    "native window and image-viewer review",
+    "HTML browser rendering",
+    "physical power loss and long-term stress"
+  ]
+}

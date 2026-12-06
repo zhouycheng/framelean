@@ -1,0 +1,785 @@
+{
+  "date": "2026-12-01",
+  "platform": "macOS 27.2.1 / Apple M2 Pro arm64",
+  "package": {
+    "file": "framelean-cli-macos-arm64.zip",
+    "sha256": "6b84574f985e1340918b638337ccdab8933cc7c15fdbab8d1e3241de2b9be3dd",
+    "zip_integrity": "passed",
+    "ad_hoc_signatures": "verified",
+    "project_cli_matches_archive_files": 24,
+    "git_base": "ee96354",
+    "clean_path_tested": true
+  },
+  "fixture_sources": {
+    "01-galaxy-s7.mp4": {
+      "description": "Galaxy S7 原始 1080p 录像",
+      "url": "https://www.gsmarena.com/samsung_galaxy_s7-review-1408p8.php",
+      "download": "https://fdn.gsmarena.com/imgroot/reviews/16/samsung-galaxy-s7/camera/gsmarena_v003.mp4",
+      "bytes": 27597414,
+      "sha256": "888ce348055359df6c5fa599ed714719f9b37f8c6d056fb6dd01abc47a348353"
+    },
+    "02-rotation.mp4": {
+      "description": "负 90 度旋转，BT.709",
+      "url": "https://github.com/immich-app/test-assets/blob/4eec414c98bb65781b63160dc11b56044b2c6c40/videos/waterfall.mp4",
+      "download": "https://raw.githubusercontent.com/immich-app/test-assets/4eec414c98bb65781b63160dc11b56044b2c6c40/videos/waterfall.mp4",
+      "bytes": 56464866,
+      "sha256": "c75ae1775964d2e4844a640aff03246c4c971aed96ecb8970bed222966139ba7"
+    },
+    "03-phone-hdr.mov": {
+      "description": "iPhone 12 Pro，HLG、Dolby Vision Profile 8、负 90 度旋转",
+      "url": "https://github.com/immich-app/test-assets/blob/4eec414c98bb65781b63160dc11b56044b2c6c40/videos/train.mov",
+      "download": "https://raw.githubusercontent.com/immich-app/test-assets/4eec414c98bb65781b63160dc11b56044b2c6c40/videos/train.mov",
+      "bytes": 34941781,
+      "sha256": "41cc5f00b7318627f83a67ef8be08aca65a26e6d39d265a6079717e520d6e096"
+    },
+    "03a-truncated.mp4": {
+      "description": "取 Galaxy 原片头部 128 字节构造的损坏文件",
+      "bytes": 128,
+      "sha256": "400a0dd8a1c43f29b47020d3163f6879141566a773a3f27e80753f6023249ecc"
+    },
+    "04-mac-vfr.mov": {
+      "description": "krunai 原生 Mac 可变帧率无声录屏",
+      "url": "https://github.com/slp/krunai/blob/818a4ea07481b1d843720a480f6e438f2cae4218/README.md#demo",
+      "download": "https://github.com/user-attachments/assets/d1269848-229c-427c-b539-34cda44b53dd",
+      "bytes": 4992134,
+      "sha256": "d010bd4b9a792d3b28518fcddc47bf25c67e91ab2322384ce673b1e17d5fd8f9"
+    },
+    "05-xcode-narrated.mp4": {
+      "description": "WWDC23 Discover String Catalogs 的 Xcode 演示。对 HD 下载请求从 102 秒截取 20 秒，关键帧回溯后的样本实长 23.0166 秒。直接复制视频和音频流。",
+      "url": "https://developer.apple.com/videos/play/wwdc2023/10155/?time=102",
+      "download": "https://devstreaming-cdn.apple.com/videos/wwdc/2023/10155/4/0A18D858-81AA-4A3C-B77E-EF67C956908B/downloads/wwdc2023-10155_hd.mp4?dl=1",
+      "bytes": 2322532,
+      "sha256": "8b3615494ef6cb743354157b9bd253acce24ca79903e7bc3c9ae398fca12ff39"
+    },
+    "06-upright-portrait.mp4": {
+      "description": "原生竖画幅的巴黎铁塔录像",
+      "url": "https://github.com/immich-app/test-assets/blob/4eec414c98bb65781b63160dc11b56044b2c6c40/videos/eiffel-tower.mp4",
+      "download": "https://raw.githubusercontent.com/immich-app/test-assets/4eec414c98bb65781b63160dc11b56044b2c6c40/videos/eiffel-tower.mp4",
+      "bytes": 14704688,
+      "sha256": "974c0a037493e9ac4229f14267f5df64de68ca2307b4d8b0382cef2fc98168c7"
+    }
+  },
+  "files": [
+    {
+      "input": "01-galaxy-s7.mp4",
+      "output": "01-galaxy-s7-compressed.mp4",
+      "input_bytes": 27597414,
+      "output_bytes": 1950490,
+      "input_sha256": "888ce348055359df6c5fa599ed714719f9b37f8c6d056fb6dd01abc47a348353",
+      "output_sha256": "26e42cabb68d328f4f79ff4684f4806de5fb4e5f1f63b66ff0f473953ffd9a42",
+      "ceiling_bytes": 2000000,
+      "video_input": {
+        "frames": 382,
+        "width": 1920,
+        "height": 1080,
+        "sar": null,
+        "matrix": [],
+        "time_base": "1/90000",
+        "end_us": 12729922.222,
+        "first_pts_us": 0.0,
+        "last_pts_us": 12696577.778,
+        "unique_frame_intervals": 20,
+        "shortest_interval_us": 32800.0,
+        "longest_interval_us": 33855.556
+      },
+      "video_output": {
+        "frames": 382,
+        "width": 1920,
+        "height": 1080,
+        "sar": null,
+        "matrix": [],
+        "time_base": "1/90000",
+        "end_us": 12729911.111,
+        "first_pts_us": 0.0,
+        "last_pts_us": 12696577.778,
+        "unique_frame_intervals": 20,
+        "shortest_interval_us": 32800.0,
+        "longest_interval_us": 33855.556
+      },
+      "max_frame_pts_difference_us": 0.0,
+      "orientation": {
+        "original_mse": 1.0892,
+        "closest_rotated_or_reflected_mse": 3302.9297,
+        "frames_compared": 382
+      },
+      "audio_input": {
+        "packets": 602,
+        "sample_rate": 48000,
+        "channels": 2,
+        "pcm_samples_per_channel": 616237,
+        "pcm_s16le_sha256": "78790c75e937cb87131940ae99ef2830c6471368c8c9f9ccdc9f361afd49da6a",
+        "first_packet_us": 0.0,
+        "packet_end_us": 12847062.5,
+        "packet_payload_sha256": "1c4b376b608ff242cdec46beaa17dcd7218cbf976795e6ec1081265e09d0f673"
+      },
+      "audio_output": {
+        "packets": 602,
+        "sample_rate": 48000,
+        "channels": 2,
+        "pcm_samples_per_channel": 616237,
+        "pcm_s16le_sha256": "78790c75e937cb87131940ae99ef2830c6471368c8c9f9ccdc9f361afd49da6a",
+        "first_packet_us": 0.0,
+        "packet_end_us": 12847062.5,
+        "packet_payload_sha256": "1c4b376b608ff242cdec46beaa17dcd7218cbf976795e6ec1081265e09d0f673"
+      },
+      "native_input": {
+        "audio": {
+          "endUs": 12798667,
+          "firstUs": 0,
+          "lastUs": 12734667,
+          "rangeEndUs": 12798667,
+          "rangeStartUs": 0,
+          "units": 614336
+        },
+        "video": {
+          "firstUs": 0,
+          "lastUs": 12696578,
+          "rangeEndUs": 12729911,
+          "rangeStartUs": 0,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ],
+          "units": 382
+        }
+      },
+      "native_output": {
+        "audio": {
+          "endUs": 12798667,
+          "firstUs": 0,
+          "lastUs": 12692000,
+          "rangeEndUs": 12798667,
+          "rangeStartUs": 0,
+          "units": 614336
+        },
+        "video": {
+          "firstUs": 0,
+          "lastUs": 12696578,
+          "rangeEndUs": 12729922,
+          "rangeStartUs": 0,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ],
+          "units": 382
+        }
+      },
+      "audio_packet_timestamps_max_difference_us": 0.0,
+      "audio_packet_duration_max_difference_us": 0.0,
+      "audio_packets_identical": true,
+      "pcm_identical": true,
+      "native_video_track_end_difference_us": 11,
+      "native_pcm_s16le_sha256": "19a7c2e1f04ee7e0fa1821c5ed6f40390e7d047e92a3cc40007a12dbaa587476",
+      "audio_minus_first_coded_video_us": {
+        "input": 0.0,
+        "output": 0.0
+      }
+    },
+    {
+      "input": "04-mac-vfr.mov",
+      "output": "04-mac-vfr-compressed.mp4",
+      "input_bytes": 4992134,
+      "output_bytes": 1918101,
+      "input_sha256": "d010bd4b9a792d3b28518fcddc47bf25c67e91ab2322384ce673b1e17d5fd8f9",
+      "output_sha256": "d2ee7c3365803d119e1f0d2a68b4a672a9720c7741ae8707c12d7369273c8a73",
+      "ceiling_bytes": 2000000,
+      "video_input": {
+        "frames": 1255,
+        "width": 1544,
+        "height": 1142,
+        "sar": null,
+        "matrix": [],
+        "time_base": "1/600",
+        "end_us": 83156666.667,
+        "first_pts_us": 0.0,
+        "last_pts_us": 83106666.667,
+        "unique_frame_intervals": 34,
+        "shortest_interval_us": 16666.667,
+        "longest_interval_us": 616666.667
+      },
+      "video_output": {
+        "frames": 1255,
+        "width": 1544,
+        "height": 1142,
+        "sar": null,
+        "matrix": [],
+        "time_base": "1/19200",
+        "end_us": 83156666.667,
+        "first_pts_us": 0.0,
+        "last_pts_us": 83106666.667,
+        "unique_frame_intervals": 34,
+        "shortest_interval_us": 16666.667,
+        "longest_interval_us": 616666.667
+      },
+      "max_frame_pts_difference_us": 0.0,
+      "orientation": {
+        "original_mse": 0.0862,
+        "closest_rotated_or_reflected_mse": 314.9512,
+        "frames_compared": 1255
+      },
+      "audio_input": null,
+      "audio_output": null,
+      "native_input": {
+        "video": {
+          "firstUs": 0,
+          "lastUs": 83106667,
+          "rangeEndUs": 83628333,
+          "rangeStartUs": 0,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ],
+          "units": 1255
+        }
+      },
+      "native_output": {
+        "video": {
+          "firstUs": 0,
+          "lastUs": 83106667,
+          "rangeEndUs": 83628333,
+          "rangeStartUs": 0,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ],
+          "units": 1255
+        }
+      },
+      "native_video_track_end_difference_us": 0
+    },
+    {
+      "input": "05-xcode-narrated.mp4",
+      "output": "05-xcode-narrated-compressed.mp4",
+      "input_bytes": 2322532,
+      "output_bytes": 1920639,
+      "input_sha256": "8b3615494ef6cb743354157b9bd253acce24ca79903e7bc3c9ae398fca12ff39",
+      "output_sha256": "485aa5c1aa7bd4f81accbc5ba0414d9781953a991b01f71e75150da0d27d71dc",
+      "ceiling_bytes": 2000000,
+      "video_input": {
+        "frames": 688,
+        "width": 1920,
+        "height": 1080,
+        "sar": "1:1",
+        "matrix": [],
+        "time_base": "1/30000",
+        "end_us": 23016600.0,
+        "first_pts_us": 60333.333,
+        "last_pts_us": 22983233.333,
+        "unique_frame_intervals": 1,
+        "shortest_interval_us": 33366.667,
+        "longest_interval_us": 33366.667
+      },
+      "video_output": {
+        "frames": 688,
+        "width": 1920,
+        "height": 1080,
+        "sar": "1:1",
+        "matrix": [],
+        "time_base": "1/30000",
+        "end_us": 23016600.0,
+        "first_pts_us": 60333.333,
+        "last_pts_us": 22983233.333,
+        "unique_frame_intervals": 1,
+        "shortest_interval_us": 33366.667,
+        "longest_interval_us": 33366.667
+      },
+      "max_frame_pts_difference_us": 0.0,
+      "orientation": {
+        "original_mse": 0.0207,
+        "closest_rotated_or_reflected_mse": 1309.1513,
+        "frames_compared": 688
+      },
+      "audio_input": {
+        "packets": 1077,
+        "sample_rate": 48000,
+        "channels": 2,
+        "pcm_samples_per_channel": 1102848,
+        "pcm_s16le_sha256": "f75fab62d1ab5288b05701ff2ee21d3d3d29b6387629de5d7673b4f9d4109f37",
+        "first_packet_us": 0.0,
+        "packet_end_us": 22976000.0,
+        "packet_payload_sha256": "7f68fd0a994184abe76bc9cb2c17a9b807b475a0a0e26350de6937b1c88ef9f3"
+      },
+      "audio_output": {
+        "packets": 1077,
+        "sample_rate": 48000,
+        "channels": 2,
+        "pcm_samples_per_channel": 1102848,
+        "pcm_s16le_sha256": "f75fab62d1ab5288b05701ff2ee21d3d3d29b6387629de5d7673b4f9d4109f37",
+        "first_packet_us": 0.0,
+        "packet_end_us": 22976000.0,
+        "packet_payload_sha256": "7f68fd0a994184abe76bc9cb2c17a9b807b475a0a0e26350de6937b1c88ef9f3"
+      },
+      "native_input": {
+        "audio": {
+          "endUs": 22976000,
+          "firstUs": 0,
+          "lastUs": 22890667,
+          "rangeEndUs": 22976000,
+          "rangeStartUs": 0,
+          "units": 1102848
+        },
+        "video": {
+          "firstUs": 0,
+          "lastUs": 22983233,
+          "rangeEndUs": 23016600,
+          "rangeStartUs": 0,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ],
+          "units": 689
+        }
+      },
+      "native_output": {
+        "audio": {
+          "endUs": 22976000,
+          "firstUs": 0,
+          "lastUs": 22826667,
+          "rangeEndUs": 22976000,
+          "rangeStartUs": 0,
+          "units": 1102848
+        },
+        "video": {
+          "firstUs": 0,
+          "lastUs": 22983233,
+          "rangeEndUs": 23016600,
+          "rangeStartUs": 0,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ],
+          "units": 689
+        }
+      },
+      "audio_packet_timestamps_max_difference_us": 0.0,
+      "audio_packet_duration_max_difference_us": 0.0,
+      "audio_packets_identical": true,
+      "pcm_identical": true,
+      "native_video_track_end_difference_us": 0,
+      "native_pcm_s16le_sha256": "1244e37a813cc6993bbd95d5d2c5643df3a7ccce5531fb73897f43f72ca5b2c5",
+      "audio_minus_first_coded_video_us": {
+        "input": -60333.333,
+        "output": -60333.333
+      }
+    },
+    {
+      "input": "06-upright-portrait.mp4",
+      "output": "06-upright-portrait-compressed.mp4",
+      "input_bytes": 14704688,
+      "output_bytes": 1966337,
+      "input_sha256": "974c0a037493e9ac4229f14267f5df64de68ca2307b4d8b0382cef2fc98168c7",
+      "output_sha256": "24b69757e4a6ed2146f95fbeab051f3b5dec08149195e01d1e4c4db501dedb3f",
+      "ceiling_bytes": 2000000,
+      "video_input": {
+        "frames": 557,
+        "width": 1080,
+        "height": 1920,
+        "sar": "1:1",
+        "matrix": [],
+        "time_base": "1/90000",
+        "end_us": 22362300.0,
+        "first_pts_us": 0.0,
+        "last_pts_us": 22322144.444,
+        "unique_frame_intervals": 2,
+        "shortest_interval_us": 40144.444,
+        "longest_interval_us": 40155.556
+      },
+      "video_output": {
+        "frames": 557,
+        "width": 1080,
+        "height": 1920,
+        "sar": "1:1",
+        "matrix": [],
+        "time_base": "1/90000",
+        "end_us": 22362300.0,
+        "first_pts_us": 0.0,
+        "last_pts_us": 22322144.444,
+        "unique_frame_intervals": 2,
+        "shortest_interval_us": 40144.444,
+        "longest_interval_us": 40155.556
+      },
+      "max_frame_pts_difference_us": 0.0,
+      "orientation": {
+        "original_mse": 2.6299,
+        "closest_rotated_or_reflected_mse": 1046.5925,
+        "frames_compared": 557
+      },
+      "audio_input": {
+        "packets": 974,
+        "sample_rate": 44100,
+        "channels": 2,
+        "pcm_samples_per_channel": 997376,
+        "pcm_s16le_sha256": "0024a6fe5d295ec0e17e868e9ea402d25dcc6e488f678834e65d9fe0a2dfb709",
+        "first_packet_us": 0.0,
+        "packet_end_us": 22616235.828,
+        "packet_payload_sha256": "8000abdfc2b07ed7a90ce6778fea4b5cba9f85cc98dcf8c761777b9961956f42"
+      },
+      "audio_output": {
+        "packets": 974,
+        "sample_rate": 44100,
+        "channels": 2,
+        "pcm_samples_per_channel": 997376,
+        "pcm_s16le_sha256": "0024a6fe5d295ec0e17e868e9ea402d25dcc6e488f678834e65d9fe0a2dfb709",
+        "first_packet_us": 0.0,
+        "packet_end_us": 22616235.828,
+        "packet_payload_sha256": "8000abdfc2b07ed7a90ce6778fea4b5cba9f85cc98dcf8c761777b9961956f42"
+      },
+      "native_input": {
+        "audio": {
+          "endUs": 22568345,
+          "firstUs": 0,
+          "lastUs": 22476916,
+          "rangeEndUs": 22568342,
+          "rangeStartUs": 0,
+          "units": 995264
+        },
+        "video": {
+          "firstUs": 0,
+          "lastUs": 22322144,
+          "rangeEndUs": 22362289,
+          "rangeStartUs": 0,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ],
+          "units": 557
+        }
+      },
+      "native_output": {
+        "audio": {
+          "endUs": 22568345,
+          "firstUs": 0,
+          "lastUs": 22545125,
+          "rangeEndUs": 22568345,
+          "rangeStartUs": 0,
+          "units": 995264
+        },
+        "video": {
+          "firstUs": 0,
+          "lastUs": 22322144,
+          "rangeEndUs": 22362300,
+          "rangeStartUs": 0,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ],
+          "units": 557
+        }
+      },
+      "audio_packet_timestamps_max_difference_us": 0.0,
+      "audio_packet_duration_max_difference_us": 0.0,
+      "audio_packets_identical": true,
+      "pcm_identical": true,
+      "native_video_track_end_difference_us": 11,
+      "native_pcm_s16le_sha256": "c217466f89abc30e7730f8cdb56604168a7ab21610052dac71f2d314f82e5e76",
+      "audio_minus_first_coded_video_us": {
+        "input": 0.0,
+        "output": 0.0
+      }
+    }
+  ],
+  "batches": {
+    "explicit": {
+      "exit_code": 4,
+      "summary": {
+        "failed": 3,
+        "saved_bytes": 41861201,
+        "skipped": 0,
+        "submitted": 4,
+        "succeeded": 4
+      },
+      "failures": [
+        {
+          "input": "02-rotation.mp4",
+          "message": "视频含方向标记，当前无法保留旋转或镜像后的显示方向。当前处理链需要 8-bit yuv420p。当前只支持一个视频轨和至多一个 AAC 音轨，无法保留其余轨道。当前无法完整保留轨道附加信息",
+          "code": "no_viable_plan",
+          "diagnostics": [
+            "orientation_unavailable",
+            "pixel_format_unsupported",
+            "track_mapping_unavailable",
+            "track_semantics_unsupported"
+          ]
+        },
+        {
+          "input": "03-phone-hdr.mov",
+          "message": "当前无法保留这段视频的 HLG HDR 色彩。视频含方向标记，当前无法保留旋转或镜像后的显示方向。当前处理链需要 8-bit yuv420p。当前只支持一个视频轨和至多一个 AAC 音轨，无法保留其余轨道。当前无法完整保留轨道附加信息",
+          "code": "no_viable_plan",
+          "diagnostics": [
+            "hdr_unavailable",
+            "orientation_unavailable",
+            "pixel_format_unsupported",
+            "track_mapping_unavailable",
+            "track_semantics_unsupported"
+          ]
+        },
+        {
+          "input": "03a-truncated.mp4",
+          "message": "Invalid data found when processing input",
+          "code": "media_unreadable",
+          "diagnostics": []
+        }
+      ],
+      "outputs": {
+        "01-galaxy-s7-compressed.mp4": {
+          "sha256": "26e42cabb68d328f4f79ff4684f4806de5fb4e5f1f63b66ff0f473953ffd9a42",
+          "encoding": {
+            "mode": "two_pass",
+            "outputs": [
+              {
+                "bitrate": 957426,
+                "size": 1950490,
+                "video_bytes": 1527975
+              }
+            ],
+            "passes": 2,
+            "target_bytes": 2000000
+          }
+        },
+        "04-mac-vfr-compressed.mp4": {
+          "sha256": "d2ee7c3365803d119e1f0d2a68b4a672a9720c7741ae8707c12d7369273c8a73",
+          "encoding": {
+            "mode": "two_pass",
+            "outputs": [
+              {
+                "bitrate": 185954,
+                "size": 2008428,
+                "video_bytes": 1998011
+              },
+              {
+                "bitrate": 175911,
+                "size": 1918101,
+                "video_bytes": 1907684
+              }
+            ],
+            "passes": 3,
+            "target_bytes": 2000000
+          }
+        },
+        "05-xcode-narrated-compressed.mp4": {
+          "sha256": "485aa5c1aa7bd4f81accbc5ba0414d9781953a991b01f71e75150da0d27d71dc",
+          "encoding": {
+            "mode": "two_pass",
+            "outputs": [
+              {
+                "bitrate": 481955,
+                "size": 1920639,
+                "video_bytes": 1342462
+              }
+            ],
+            "passes": 2,
+            "target_bytes": 2000000
+          }
+        },
+        "06-upright-portrait-compressed.mp4": {
+          "sha256": "24b69757e4a6ed2146f95fbeab051f3b5dec08149195e01d1e4c4db501dedb3f",
+          "encoding": {
+            "mode": "two_pass",
+            "outputs": [
+              {
+                "bitrate": 564988,
+                "size": 1966337,
+                "video_bytes": 1595137
+              }
+            ],
+            "passes": 2,
+            "target_bytes": 2000000
+          }
+        }
+      }
+    },
+    "directory": {
+      "exit_code": 4,
+      "summary": {
+        "failed": 3,
+        "saved_bytes": 41861201,
+        "skipped": 0,
+        "submitted": 4,
+        "succeeded": 4
+      },
+      "failures": [
+        {
+          "input": "02-rotation.mp4",
+          "message": "视频含方向标记，当前无法保留旋转或镜像后的显示方向。当前处理链需要 8-bit yuv420p。当前只支持一个视频轨和至多一个 AAC 音轨，无法保留其余轨道。当前无法完整保留轨道附加信息",
+          "code": "no_viable_plan",
+          "diagnostics": [
+            "orientation_unavailable",
+            "pixel_format_unsupported",
+            "track_mapping_unavailable",
+            "track_semantics_unsupported"
+          ]
+        },
+        {
+          "input": "03-phone-hdr.mov",
+          "message": "当前无法保留这段视频的 HLG HDR 色彩。视频含方向标记，当前无法保留旋转或镜像后的显示方向。当前处理链需要 8-bit yuv420p。当前只支持一个视频轨和至多一个 AAC 音轨，无法保留其余轨道。当前无法完整保留轨道附加信息",
+          "code": "no_viable_plan",
+          "diagnostics": [
+            "hdr_unavailable",
+            "orientation_unavailable",
+            "pixel_format_unsupported",
+            "track_mapping_unavailable",
+            "track_semantics_unsupported"
+          ]
+        },
+        {
+          "input": "03a-truncated.mp4",
+          "message": "Invalid data found when processing input",
+          "code": "media_unreadable",
+          "diagnostics": []
+        }
+      ],
+      "outputs": {
+        "01-galaxy-s7-compressed.mp4": {
+          "sha256": "26e42cabb68d328f4f79ff4684f4806de5fb4e5f1f63b66ff0f473953ffd9a42",
+          "encoding": {
+            "mode": "two_pass",
+            "outputs": [
+              {
+                "bitrate": 957426,
+                "size": 1950490,
+                "video_bytes": 1527975
+              }
+            ],
+            "passes": 2,
+            "target_bytes": 2000000
+          }
+        },
+        "04-mac-vfr-compressed.mp4": {
+          "sha256": "d2ee7c3365803d119e1f0d2a68b4a672a9720c7741ae8707c12d7369273c8a73",
+          "encoding": {
+            "mode": "two_pass",
+            "outputs": [
+              {
+                "bitrate": 185954,
+                "size": 2008428,
+                "video_bytes": 1998011
+              },
+              {
+                "bitrate": 175911,
+                "size": 1918101,
+                "video_bytes": 1907684
+              }
+            ],
+            "passes": 3,
+            "target_bytes": 2000000
+          }
+        },
+        "05-xcode-narrated-compressed.mp4": {
+          "sha256": "485aa5c1aa7bd4f81accbc5ba0414d9781953a991b01f71e75150da0d27d71dc",
+          "encoding": {
+            "mode": "two_pass",
+            "outputs": [
+              {
+                "bitrate": 481955,
+                "size": 1920639,
+                "video_bytes": 1342462
+              }
+            ],
+            "passes": 2,
+            "target_bytes": 2000000
+          }
+        },
+        "06-upright-portrait-compressed.mp4": {
+          "sha256": "24b69757e4a6ed2146f95fbeab051f3b5dec08149195e01d1e4c4db501dedb3f",
+          "encoding": {
+            "mode": "two_pass",
+            "outputs": [
+              {
+                "bitrate": 564988,
+                "size": 1966337,
+                "video_bytes": 1595137
+              }
+            ],
+            "passes": 2,
+            "target_bytes": 2000000
+          }
+        }
+      }
+    }
+  },
+  "replay": {
+    "normal_exit": 4,
+    "json_replay_exit": 4,
+    "same_task_ids": true,
+    "identical_artifacts": true,
+    "terminal_lines": [
+      "成品 01-galaxy-s7-compressed.mp4（1950490 字节）",
+      "成品 04-mac-vfr-compressed.mp4（1918101 字节）",
+      "成品 05-xcode-narrated-compressed.mp4（1920639 字节）",
+      "成品 06-upright-portrait-compressed.mp4（1966337 字节）",
+      "入队 4 项，跳过 0 项，失败 3 项",
+      "成功 4 项，净节省 41861201 字节",
+      "失败 02-rotation.mp4：no_viable_plan: 视频含方向标记，当前无法保留旋转或镜像后的显示方向。当前处理链需要 8-bit yuv420p。当前只支持一个视频轨和至多一个 AAC 音轨，无法保留其余轨道。当前无法完整保留轨道附加信息",
+      "失败 03-phone-hdr.mov：no_viable_plan: 当前无法保留这段视频的 HLG HDR 色彩。视频含方向标记，当前无法保留旋转或镜像后的显示方向。当前处理链需要 8-bit yuv420p。当前只支持一个视频轨和至多一个 AAC 音轨，无法保留其余轨道。当前无法完整保留轨道附加信息",
+      "失败 03a-truncated.mp4：media_unreadable: Invalid data found when processing input"
+    ]
+  },
+  "integrity": {
+    "sqlite": "ok",
+    "distinct_processing_tasks": 8,
+    "remaining_work_dirs": 0,
+    "remaining_temp_outputs": 0,
+    "isolated_worker_shutdown": "confirmed",
+    "default_cli_phone_output_identical": true
+  },
+  "regressions": {
+    "exit_codes": {
+      "cli_directory": 0,
+      "target_size": 0,
+      "v6_integration": 0,
+      "cli_priority_submit": 0
+    },
+    "size_checks": 12,
+    "core_checks": 16,
+    "rust_tests": {
+      "fll": 1,
+      "engine_cli": 11
+    },
+    "shutdown_receipt_retry": "passed",
+    "cold_start_immediate_stops": 8
+  },
+  "fixture_directory": "inputs",
+  "baseline": {
+    "previous_desktop_archive_sha256": "0a2ce6aa32308e9e9f7f54ea2242326d622d87156ee4e9cc3a25cd94b5da3f79",
+    "first_four_real_files": {
+      "explicit_exit": 2,
+      "directory_exit": 4,
+      "submitted": 0,
+      "succeeded": 0,
+      "failed": 4
+    },
+    "galaxy_legacy_aac_native_audio_delay_before_fix_samples": 2112,
+    "galaxy_legacy_aac_native_audio_delay_before_fix_ms": 44
+  }
+}

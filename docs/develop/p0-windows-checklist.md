@@ -1,12 +1,12 @@
-# Windows 构建与验收 / 目标体积、CLI 与 v5
+# Windows 构建与验收
 
 状态：**待用户实测**。macOS 验证不能替代本清单。先以 Windows x64 / NTFS 本地目录测试。
 
-当前包含独立 CLI、三压缩预设、MP4/MOV/MKV 受控转换、v5 网关和 SQLite 3。独立 CLI 构建无需 Flutter；完整桌面包仍需要 Flutter。重启后等待队列保留且暂停，显式继续。全部 Windows 项目待实测。
+现行工具箱验收从文末 W35–W44 开始。W01–W34 保留目标体积阶段的 HTTP 5 / SQLite 3 基线。独立 CLI 构建无需 Flutter，完整桌面包需要 Flutter。
 
 ## 1. 构建环境
 
-需要 Flutter（本轮 macOS 使用 3.47.5）、Rust MSVC 工具链、Visual Studio 的 Desktop development with C++、CMake、LLVM/libclang，以及一套匹配架构的 FFmpeg shared 开发 SDK。优先采用 FFmpeg 9.0.2，必须含 H.264/HEVC 解码器、libx264 编码器和 MP4/Matroska 封装器；头文件、导入库与 DLL 来自同一构建。构建脚本探测 ABI 1 / JSON 4 和这些能力，缺失时停止。
+需要 Flutter（本轮 macOS 使用 3.47.5）、Rust MSVC 工具链、Visual Studio 的 Desktop development with C++、CMake、LLVM/libclang，以及一套匹配架构的 FFmpeg shared 开发 SDK。优先采用 FFmpeg 9.0.2，必须含 H.264/HEVC 解码器、libx264 编码器和 MP4/Matroska 封装器，以及 [工具箱](toolbox.md#构建与验收入口)所需的音频和图片编解码器。头文件、导入库与 DLL 来自同一构建。构建脚本探测 ABI 1 / JSON 5 及所需编解码能力，缺失时停止。
 
 SDK 应具有 `include/libavcodec/avcodec.h`、`lib/avcodec.lib` 等 MSVC 可用导入库和 `bin/avcodec-*.dll` 等动态库。绑定构建需要完整 FFmpeg 头文件与各 libav 库。若只有 ffmpeg.exe，不能用于编译 FLL。LLVM 未自动发现时设置 `LIBCLANG_PATH` 指向 libclang.dll 所在目录。
 
@@ -144,3 +144,18 @@ python scripts/test/packaged_cli.py --runtime outputs/cli-windows --sample .work
 |W34|独立 VHD 工作卷/输出卷写满；批量不可达预算不部分入队|未测|
 
 构建后运行 target_size.py、v5_integration.py、p2_conversion.py、p2_lifecycle.py 和 packaged_cli.py。参数模板见 [本阶段说明](target-size.md)。故障和磁盘测试仅在专用测试目录/卷执行。
+
+## P2 工具箱 / W35–W44
+
+当前为 HTTP 6 / FLL JSON 5 / 事实 4 / 计划 4 / SQLite 6。macOS 结果单独记录，下列项目在 Windows 实机执行后填写。SDK 需要音频与 WebP 编码器，无损 WebP 的透明 RGB 源码补丁及用法见 [工具箱说明](toolbox.md)。
+
+- [ ] W35：完整 CLI/桌面包在独立目录和最小 PATH 中完成 doctor，缺少 DLL 时返回组件诊断。
+- [ ] W36：16/24-bit、单/双声道 WAV/FLAC 无损转换，独立解码比较 PCM；MP3、AAC/M4A 输入与三档编码可播放。
+- [ ] W37：按时长、区间、章节精确导出；包含 VFR、非零起点、AAC 延迟和音画偏移样本。
+- [ ] W38：H.264 快切边界预览与实际一致，每段独立解码，邻段无范围空隙；HEVC 快切提前拒绝。
+- [ ] W39：分段中取消或终止 Host/Worker，已成功段保留；仅重试失败段，重复请求不增加任务。
+- [ ] W40：JPEG/PNG/WebP 输入输出，透明度、EXIF 方向与 ICC 保留；无损像素包含透明像素下 RGB 的逐字节检查。
+- [ ] W41：动画、16-bit、损坏、超限图片及未适配附加信息得到明确诊断，无正式输出。
+- [ ] W42：中文、空格、长路径、重名、文件锁、只读输出目录及专用 VHD 写满。
+- [ ] W43：旧 SQLite 3 数据副本由新版打开，历史及输出保留；旧等待项 interrupted / plan_required，重新分析后可创建新任务。
+- [ ] W44：Flutter 展示新媒体与分段范围，CLI 提交后关窗、重开、重连及正式退出状态正确；记录人工听音及图片查看结果。

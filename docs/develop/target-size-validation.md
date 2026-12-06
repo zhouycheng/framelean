@@ -2,6 +2,12 @@
 
 2026-11-01，develop/next 工作区。实现及使用见 [阶段说明](target-size.md)，机器结果见 [target-size-results.json](target-size-results.json)。公开测试源及许可、指纹沿用 [P0 记录](p0-validation.md)；新增夹具由脚本派生。Windows 待用户实测。
 
+## 2026-11-19 macOS CLI 样片复验
+
+使用独立 CLI 包对 90 秒的 `FrameLean-Bunny-90s.mp4` 执行 `compress --target-size 5MB --wait`。输入为 9,937,760 字节，输出为 4,952,902 字节。输出保留 H.264 视频和 AAC 音频，分辨率为 320 × 180，共 2,160 帧。FFmpeg 完整解码了音视频，macOS AVPlayer 连续输出了超过两秒的视频帧。
+
+同一素材使用 `--target-size 100000B` 时，CLI 在入队前提示保留音轨和封装后的视频预算不足，建议提高上限。退出码为 2，隔离队列和输出目录均为空。
+
 ## 实际通过
 
 |检查|结果|

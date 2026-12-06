@@ -1,0 +1,250 @@
+{
+  "date": "2026-11-29",
+  "platform": {
+    "os": "macOS",
+    "version": "27.2.1",
+    "architecture": "arm64"
+  },
+  "source": {
+    "branch": "develop/next",
+    "base_commit": "ee96354b7a84e15abe26cf6489097168141ce057",
+    "working_tree_build": true
+  },
+  "archives": [
+    {
+      "filename": "framelean-compression-cli-macos-arm64.zip",
+      "bytes": 15530193,
+      "sha256": "ffa4e3862fc16df9e610814016f36fd92c2ad58529f40acb6b41ce1a1434e98a"
+    },
+    {
+      "filename": "framelean-compression-desktop-macos-arm64.zip",
+      "bytes": 33341539,
+      "sha256": "0a2ce6aa32308e9e9f7f54ea2242326d622d87156ee4e9cc3a25cd94b5da3f79"
+    }
+  ],
+  "identical_cli_and_desktop_runtime_files": 24,
+  "video_samples": {
+    "90s": {
+      "source_bytes": 9937760,
+      "source_sha256": "b2ef43463c0c412d7ab0426a9512c07e35a1d30883b6b5f7dd8f87b43eb38a67",
+      "budget_bytes": 5000000,
+      "output_bytes": 4952902,
+      "video_frames": 2160,
+      "complete_av_decode": true,
+      "frame_timestamps_match": true,
+      "avplayer_sampled_frames": 18,
+      "avplayer_playback_seconds": 2.073608899
+    },
+    "120s": {
+      "source_bytes": 91650939,
+      "source_sha256": "c15202e9e608ee35a6be5a7f874e40fc422d25382416f2ca93fa798d5098c65c",
+      "output_bytes": 19684844,
+      "budget_bytes": 20000000,
+      "frames": 2880,
+      "max_video_pts_delta_seconds": 0.0,
+      "aac_payload_hash_matches": true,
+      "complete_av_decode": true,
+      "same_worker_after_window_closed": true,
+      "same_attempt_after_preempt": true,
+      "packaged_window_displayed_input": true
+    }
+  },
+  "database_upgrade": "PASS real SQLite 2 to 6: 5 tasks, 5 attempts, 5 output IDs, paths, sizes and digests preserved; all queried by current Worker.",
+  "standalone_cli": {
+    "independent_copy": true,
+    "minimal_system_path": true,
+    "no_component_overrides": true,
+    "compression_succeeded": true,
+    "conversion_succeeded": true,
+    "target_size_succeeded": true,
+    "missing_bundled_dependency_diagnosed": true,
+    "real_audio_lossless_pcm": true,
+    "image_lossless_pixels": true,
+    "segment_succeeded": true
+  },
+  "rust_tests_passed": {
+    "fengine": 11,
+    "fll": 1,
+    "fll-contracts": 2
+  },
+  "flutter_tests_passed": 6,
+  "flutter_analyze": "passed",
+  "suites": {
+    "v6_integration": {
+      "passed": 16,
+      "checks": [
+        "queue promotions survive restart and preserve FIFO among other tasks",
+        "mixed media facts, unsupported choices hidden, batch intersection, request deduplication",
+        "JSON version and fields, immutable execution plan, source hardlink protection, atomic batch rejection",
+        "real decode, AAC packet/timestamp equality, silent input, Unicode paths, collision and retry history",
+        "Host crash isolation, active cancellation bound, CLI observation exit and reconnect",
+        "running Worker interruption, source change and output write failure",
+        "probeable late corruption fails execution without publishing damaged result",
+        "actual abort/restart at validation, intent, link, success commit and persisted cancel intent",
+        "cancel during publication converges to successful published result",
+        "unavailable output directory remains reconciling and explicit reconciliation succeeds",
+        "identical unrelated file is preserved rather than mistaken for published hardlink",
+        "cleanup identity failure preserves file and successful result",
+        "10000 attempt history bounded pagination and slow event subscription responsiveness",
+        "512 MiB publication hash recovery keeps snapshot responsive",
+        "missing FLL is diagnosable without terminating gateway",
+        "FLL ABI and JSON negotiation diagnose old components"
+      ]
+    },
+    "target_size": {
+      "passed": 12,
+      "checks": [
+        "two-pass H264 AAC/silent MP4/MKV outputs satisfy byte limits and preserve frames/PTS",
+        "portrait CRF scaling at 480/720/1080 preserves aspect ratio",
+        "target-size mode preserves VFR and nonzero audio/video offset",
+        "basic analysis gets immutable budget analysis; small source is never enlarged",
+        "insufficient audio/container budget, conflicting flags, invalid height and zero rejected before enqueue",
+        "large preserved metadata triggers one bounded correction and still satisfies limit",
+        "unreachable metadata overhead fails without formal publication",
+        "cancel pass1 and crash Host in pass2/correction clean statistics and keep Worker usable",
+        "Worker abort in two-pass execution restarts interrupted and cleans statistics",
+        "HEVC target mode with generous budget still generates valid H264 output",
+        "temporary size change after validation cannot publish an oversized result",
+        "isolated FLL ABI cancellation interrupts a full packet scan"
+      ],
+      "measurements": [
+        {
+          "container": "mp4",
+          "audio": true,
+          "bytes": 344362,
+          "seconds": 3.518
+        },
+        {
+          "container": "mkv",
+          "audio": true,
+          "bytes": 343196,
+          "seconds": 3.631
+        },
+        {
+          "container": "mp4",
+          "audio": false,
+          "bytes": 341259,
+          "seconds": 3.77
+        },
+        {
+          "container": "mkv",
+          "audio": false,
+          "bytes": 340334,
+          "seconds": 4.592
+        },
+        {
+          "metadata_correction_passes": 3
+        }
+      ]
+    },
+    "media_edges": {
+      "passed": 4,
+      "checks": [
+        "VFR frames and nonzero AV offset preserved",
+        "read-only output rejected without files",
+        "real ENOSPC during encoding, no publication, owned temporary cleaned",
+        "real SQLite volume full rolls back, degrades, retains queued work on restart"
+      ]
+    },
+    "p2_lifecycle": {
+      "passed": 8,
+      "checks": [
+        "running conversion Worker abort preserves interrupted state and cleans owned output",
+        "conversion Host crash, bounded cancel and subsequent task success",
+        "conversion abort recovery at validation, publish intent, link and successful commit",
+        "conversion cancellation intent survives Worker abort",
+        "conversion observer exit/reconnect and naming collisions",
+        "conversion rejects changed source and missing output directory",
+        "legacy publishing plan reconciles registered output before new-plan checks",
+        "old queued plan retired, history retained, schema unchanged and retry requires replanning"
+      ]
+    },
+    "p2_conversion": {
+      "passed": 18,
+      "checks": [
+        "matrix h264-mp4-True.mp4",
+        "matrix h264-mp4-False.mp4",
+        "matrix h264-mov-True.mov",
+        "matrix h264-mov-False.mov",
+        "matrix h264-mkv-True.mkv",
+        "matrix h264-mkv-False.mkv",
+        "matrix hevc-mp4-True.mp4",
+        "matrix hevc-mp4-False.mp4",
+        "matrix hevc-mov-True.mov",
+        "matrix hevc-mov-False.mov",
+        "matrix hevc-mkv-True.mkv",
+        "matrix hevc-mkv-False.mkv",
+        "three presets, legacy alias and collision-safe output",
+        "chapters identified, incompatible batch rejected before enqueue",
+        "subtitle, attachment and HEVC 10-bit facts exclude unsupported choices",
+        "mixed H264 and HEVC batch shares selection with distinct execution chains",
+        "extended language hides MP4 before enqueue and remains preserved in MKV",
+        "CLI requires conversion format and rejects unknown preset"
+      ]
+    },
+    "p2_toolbox": {
+      "passed": 23,
+      "checks": [
+        "audio flac conversion and independent PCM decode",
+        "audio wav conversion and independent PCM decode",
+        "audio mp3 conversion and independent PCM decode",
+        "audio m4a conversion and independent PCM decode",
+        "three audio presets and M4A default",
+        "MP3 and AAC inputs to 24-bit lossless encoding",
+        "mono bitrate and 24-bit PCM preservation",
+        "PNG and WebP lossless pixels including transparent RGB",
+        "JPEG input/output and default WebP compression",
+        "EXIF orientation and ICC retained across all image containers",
+        "transparency and unadapted metadata refused before enqueue",
+        "lossy WebP alpha retained; animated, corrupt and excessive images rejected",
+        "duration splitting, B frames, exact frame count, final short segment and audio trim",
+        "explicit ranges preserve source VFR-capable presentation timestamps",
+        "IDR-aligned fast segments independently decode",
+        "nearest keyframe tie-breaking, shared boundaries and copied video pixels",
+        "chapter extraction retains titles and source intervals in immutable plans",
+        "MP4 chapter data track is recognized and source chapter titles are retained",
+        "atomic expansion, request deduplication, independent segment cancel/retry preserves siblings",
+        "real VFR range preserves presentation timestamps",
+        "nonzero presentation origin with offset audio is trimmed on one media timeline",
+        "HEVC accurate splitting and unsupported fast-mode rejection",
+        "invalid intervals and output-count limit rejected atomically"
+      ]
+    },
+    "cli_directory": {
+      "exit_code": 0,
+      "observations": [
+        "PASS shallow, recursive, same names, nested output, per-file failure, decoding, replay: {'failed': 1, 'saved_bytes': 4645596, 'skipped': 1, 'submitted': 2, 'succeeded': 2}"
+      ]
+    },
+    "cli_queue_order": {
+      "exit_code": 0,
+      "observations": [
+        "PASS relative and absolute moves, atomic reorder, concurrent conflict, idempotent replay, restart and actual dispatch order"
+      ]
+    },
+    "cli_priority_submit": {
+      "exit_code": 0,
+      "observations": [
+        "PASS active Host PID and attempt unchanged; actual order A, --next, ordinary analysis, bad input, second insertion, B, impossible budget, C. Output bytes: 4952902",
+        "PASS pending urgent submission survives Worker restart"
+      ]
+    },
+    "cli_execution_pause": {
+      "exit_code": 0,
+      "observations": [
+        "PASS canceled while paused, removed partial output and workspace, next task succeeded",
+        "PASS single-pass CRF pause and resume"
+      ]
+    },
+    "cli_preempt": {
+      "exit_code": 0,
+      "observations": [
+        "PASS success: same Host and attempt, paused at 10666667 us, resumed at 12333333 us, output 4952902 bytes, B then C",
+        "PASS failure: same Host and attempt, paused at 11708333 us, resumed at 14458333 us, output 4952902 bytes, B then C",
+        "PASS manual pause preserved after urgent cancellation; suspended original canceled independently",
+        "PASS graceful shutdown cleaned both encoding contexts",
+        "PASS abrupt Worker loss stopped both Hosts, cleaned both attempts, preserved the queue and allowed both retries"
+      ]
+    }
+  }
+}
