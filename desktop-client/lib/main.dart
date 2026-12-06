@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'android_compression_page.dart';
 import 'engine_gateway.dart';
 import 'processing_model.dart';
 
@@ -19,7 +20,9 @@ class FrameLeanApp extends StatelessWidget {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff245cbe)),
       useMaterial3: true,
     ),
-    home: const ProcessingPage(),
+    home: Platform.isAndroid
+        ? const AndroidCompressionPage()
+        : const ProcessingPage(),
   );
 }
 

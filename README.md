@@ -23,6 +23,14 @@ outputs/cli-macos/framelean convert /media/input.mkv --format mp4 --output /medi
 
 CLI 包独立使用；Worker 自动启动。输出目录需要已存在，关闭观察不取消任务。重启后若队列暂停，可执行 `framelean queue resume`。详见 [CLI 使用说明](docs/develop/cli.md)。
 
+## Android 视频压缩
+
+Android 10 及以上可从系统文件选择器导入单路 H.264 MP4，可带一条 AAC 音轨。每次处理一个视频。离开页面后，前台服务继续编码，允许通知后可查看进度并点回任务。多个已完成的结果保留在「待保存」列表，可逐项保存到下载目录、打开或放弃。进程被强行停止后，重新打开可从头重试，已有结果可继续保存。当前画质优先预设会提示保留低码率素材。
+
+在本次 vivo Android 16 实测中，默认后台耗电策略会冻结转码进程。若通知进度停住，可在系统的「电池 → 后台耗电管理」为 FrameLean 允许后台高耗电。
+
+在 `desktop-client` 运行 `flutter build apk --debug` 可构建本地测试包。Android 使用 Media3 和设备编码器。Android 16 真机已验证 90 秒 H.264/AAC 样片从 9,937,760 字节减至 7,874,861 字节，进度可见，结果可保存和播放。
+
 ## macOS 构建
 
 需要 Flutter、Xcode、Rust、Python 3、pkg-config，以及带头文件、动态库和 libx264 的 FFmpeg。当前验证环境为 Apple Silicon、Flutter 3.47.5、Rust 1.98.1、FFmpeg 9.0.2。
