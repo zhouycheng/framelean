@@ -305,6 +305,7 @@ pub(crate) fn inspect(input: &Input, stamp: SourceStamp) -> MediaFacts {
             timeline_start_us,
             metadata: metadata(context.metadata),
             image: None,
+            advice: None,
             split_index: None,
             chapters: (0..context.nb_chapters)
                 .map(|i| {
@@ -365,7 +366,9 @@ fn analyze(
 ) -> Result<MediaFacts> {
     op.check()?;
     let before = source::stamp(Path::new(path))?;
+    let advice = matches!(profile, "advice" | "advice_ai");
     if let Some(c) = cached
+        && !advice
         && (profile != "size_budget" || c.size_budget.is_some())
         && (profile != "split" || c.split_index.is_some())
         && c.source_stamp == before
@@ -393,7 +396,17 @@ fn analyze(
                 .map_err(|e| MediaError::new("image_invalid", "analysis", e))?,
         );
     }
-    if profile == "split" {
+    if advice {
+        let decoded = Input::open(path, op)
+            .map_err(|e| MediaError::new("media_unreadable", "analysis", e))?;
+        facts.advice = Some(crate::backends::advice::analyze(
+            &decoded,
+            &facts,
+            profile == "advice_ai",
+            op,
+        )?);
+    }
+    if profile == "split" || advice {
         op.progress("scanning", None, None);
         facts.split_index = Some(
             crate::backends::libav::scan_split(&input, &facts, op)

@@ -13,5 +13,8 @@ rusty_ffmpeg = "=0.17.0"
 serde_json = "1"
 img-parts = "0.4.1"
 
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }

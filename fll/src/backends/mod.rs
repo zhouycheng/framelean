@@ -1,3 +1,4 @@
+pub(crate) mod advice;
 pub(crate) mod audio;
 pub(crate) mod hardware;
 pub(crate) mod image;

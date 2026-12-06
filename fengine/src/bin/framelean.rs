@@ -40,6 +40,15 @@ enum Action {
     Analyze {
         #[arg(long, default_value="basic",value_parser=["basic","size_budget","split"])]
         profile: String,
+        #[arg(long, conflicts_with = "profile")]
+        advice: bool,
+        #[arg(long, requires = "advice")]
+        ai: bool,
+        /// 按建议的区间和预设提交分段任务
+        #[arg(long, requires_all = ["advice", "output"])]
+        auto: bool,
+        #[arg(long, short, requires = "auto")]
+        output: Option<PathBuf>,
         #[arg(required = true)]
         files: Vec<PathBuf>,
         #[arg(long)]
@@ -387,6 +396,22 @@ fn wait_analysis(client: &Client, analysis_ids: &[String]) -> Result<Value> {
         thread::sleep(Duration::from_millis(300));
     }
 }
+fn recommended_split(advice: &Value) -> Result<(&str, Value)> {
+    let invalid = || Error::new("advice_invalid", "planning", "需要有效的分段建议和压缩预设");
+    let preset = advice["preset"]
+        .as_str()
+        .filter(|p| matches!(*p, "quality" | "balanced" | "small"))
+        .ok_or_else(invalid)?;
+    let ranges = advice["ranges"]
+        .as_array()
+        .filter(|r| (1..=100).contains(&r.len()))
+        .ok_or_else(invalid)?;
+    Ok((
+        preset,
+        json!({"rule":"ranges","ranges":ranges,"mode":"accurate"}),
+    ))
+}
+
 fn prepare(
     client: &Client,
     analysis_ids: &[String],
@@ -625,7 +650,25 @@ fn run(args: &Args) -> Result<Value> {
             files,
             wait,
             profile,
+            advice,
+            ai,
+            auto,
+            output,
         } => {
+            if *auto && files.len() != 1 {
+                return Err(Error::new(
+                    "invalid_arguments",
+                    "cli",
+                    "--auto 需要单个输入文件",
+                ));
+            }
+            let profile = if *ai {
+                "advice_ai"
+            } else if *advice {
+                "advice"
+            } else {
+                profile
+            };
             let inputs = files
                 .iter()
                 .map(|p| absolute(p))
@@ -636,11 +679,35 @@ fn run(args: &Args) -> Result<Value> {
                 json!({"inputs":inputs,"profile":profile}),
                 &root,
             )?;
-            if !wait {
+            if !wait && !auto {
                 return Ok(accepted);
             }
             let aids = ids(&accepted, "analysis_ids")?;
-            wait_analysis(&client, &aids)
+            let mut analyzed = wait_analysis(&client, &aids)?;
+            if let Some(dir) = output {
+                let item = &analyzed["items"][0];
+                if item["status"] != "succeeded" {
+                    return Ok(analyzed);
+                }
+                let (preset, split) = recommended_split(&item["media_json"]["advice"])?;
+                let intent = VideoArgs::default().intent("split", Some(split))?;
+                let plans = prepare(&client, &aids, Some("mp4"), Some(preset), &intent)?;
+                let submitted = execute_plans(&client, &plans, &absolute(dir)?, &root)?;
+                if *wait {
+                    analyzed["tasks"] =
+                        watch(&client, &ids(&submitted, "task_ids")?)?["tasks"].take();
+                }
+                for key in [
+                    "request_id",
+                    "accepted",
+                    "task_ids",
+                    "attempt_ids",
+                    "outputs",
+                ] {
+                    analyzed[key] = submitted[key].clone();
+                }
+            }
+            Ok(analyzed)
         }
         Action::Options {
             analysis_ids,
@@ -1208,13 +1275,29 @@ mod tests {
         assert!(strict.intent("split", None).is_err());
     }
     #[test]
-    fn explicit_media_options() {
+    fn explicit_media_options_and_automation() {
         for options in [
+            vec!["analyze", "a", "--auto", "-o", "out"],
+            vec!["analyze", "a", "--advice", "--auto"],
+            vec!["analyze", "a", "--ai"],
             vec!["compress", "a", "-o", "out", "--async", "--next"],
             vec!["compress", "a", "-o", "out", "--hdr", "unknown"],
         ] {
             assert!(Args::try_parse_from(["framelean"].into_iter().chain(options)).is_err());
         }
+        assert!(
+            Args::try_parse_from([
+                "framelean",
+                "analyze",
+                "a",
+                "--advice",
+                "--ai",
+                "--auto",
+                "-o",
+                "out"
+            ])
+            .is_ok()
+        );
         let video = VideoArgs {
             hdr: Some("sdr".into()),
             encoder: Some("auto".into()),
@@ -1222,6 +1305,12 @@ mod tests {
         };
         assert_eq!(video.intent("compress", None).unwrap()["encoder"], "auto");
         assert!(video.intent("convert", None).is_err());
+        assert!(recommended_split(&json!({"ranges":[],"preset":"small"})).is_err());
+        let advice = json!({"ranges":[{"start_us":0,"end_us":1000000}],"preset":"balanced"});
+        let (preset, rule) = recommended_split(&advice).unwrap();
+        assert_eq!(preset, "balanced");
+        assert_eq!(rule["ranges"], advice["ranges"]);
+        assert_eq!(rule["mode"], "accurate");
     }
     #[test]
     fn cancel_target_and_terminal_exit_codes() {

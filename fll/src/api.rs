@@ -75,7 +75,8 @@ fn run(r: FllRequest, op: &Operation) -> Result<Value> {
             cached,
             profile,
         } => {
-            if !["basic", "size_budget", "split"].contains(&profile.as_str()) {
+            if !["basic", "size_budget", "split", "advice", "advice_ai"].contains(&profile.as_str())
+            {
                 return Err(MediaError::new(
                     "invalid_profile",
                     "analysis",

@@ -129,6 +129,8 @@ pub struct SizeBudget {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MediaFacts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub advice: Option<Value>,
     pub media_kind: String,
     pub timeline_start_us: i64,
     pub metadata: std::collections::BTreeMap<String, String>,

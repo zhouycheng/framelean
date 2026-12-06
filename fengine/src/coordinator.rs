@@ -398,7 +398,7 @@ impl Coordinator {
                 } else {
                     body["profile"].as_str().unwrap_or("basic")
                 };
-                if !["basic", "size_budget", "split"].contains(&profile) {
+                if !["basic", "size_budget", "split", "advice", "advice_ai"].contains(&profile) {
                     return Err(Error::new("invalid_profile", "analysis", "分析档位无效"));
                 }
                 let mut ids = vec![];
@@ -972,7 +972,11 @@ impl Coordinator {
         } else {
             db::rows(&self.db,"SELECT e.*,t.plan_json,t.intent_json,t.output_directory,t.analysis_id,a.submission_json,a.analysis_profile,a.media_json,s.canonical_path AS input FROM execution_attempt e JOIN processing_task t ON t.id=e.task_id JOIN analysis a ON a.id=t.analysis_id JOIN media_source s ON s.id=a.source_id WHERE e.id=?1",[&id])?.remove(0)
         };
-        let cached = if kind == "analyze" {
+        let cached = if kind == "analyze"
+            && !matches!(
+                job["analysis_profile"].as_str(),
+                Some("advice" | "advice_ai")
+            ) {
             db::rows(&self.db,"SELECT a.media_json FROM analysis a JOIN media_source s ON s.id=a.source_id WHERE s.canonical_path=?1 AND a.status='succeeded' AND a.facts_schema=?2 AND a.analysis_profile=?3 ORDER BY a.queue_order DESC LIMIT 1",params![job["input"].as_str(),fll_contracts::FACTS_VERSION,job["analysis_profile"].as_str()])?.pop().map(|v|v["media_json"].clone())
         } else {
             None
